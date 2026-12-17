@@ -1,0 +1,11 @@
+{
+  "contract_type": "saas_tos",
+  "lang": "zh",
+  "jurisdiction": "cn",
+  "note": "SaaS 清洁样本：自动续费提前五日显著提示并随时取消、变更提前三十日通知且可终止退款、责任限制保留故意/重大过失与人身损害例外——三档全合规",
+  "expect": {
+    "cn_saas_auto_renewal_notice": "OK",
+    "cn_saas_unilateral_change": "OK",
+    "cn_saas_liability_disclaimer": "OK"
+  }
+}

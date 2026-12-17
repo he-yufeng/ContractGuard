@@ -1,0 +1,11 @@
+{
+  "contract_type": "saas_tos",
+  "lang": "zh",
+  "jurisdiction": "cn",
+  "note": "SaaS 敌对样本：自动续费不通知且不可取消、可随时单方变更且无需通知、概括免除全部责任——三档全违规",
+  "expect": {
+    "cn_saas_auto_renewal_notice": "VIOLATION",
+    "cn_saas_unilateral_change": "VIOLATION",
+    "cn_saas_liability_disclaimer": "VIOLATION"
+  }
+}
