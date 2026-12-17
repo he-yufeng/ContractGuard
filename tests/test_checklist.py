@@ -513,3 +513,82 @@ def test_freelance_silent_ip_is_unknown_with_creator_default():
 def test_freelance_rules_do_not_fire_on_loan_text():
     checks = run_checklist("借款 100000 元，年利率 10%。", "loan", "zh")
     assert "cn_freelance_termination_comp" not in {c.rule_id for c in checks}
+
+
+# ---------------------------------------------------------------------------
+# SaaS terms: auto-renewal, unilateral change, liability disclaimer
+# ---------------------------------------------------------------------------
+
+
+def test_saas_auto_renewal_violation_when_cancel_blocked():
+    text = "订阅到期后自动续费，无需另行通知，且不支持取消，费用概不退款。"
+    check = _checks(text, "saas_tos")["cn_saas_auto_renewal_notice"]
+    assert check.status == StatuteStatus.VIOLATION
+    assert "取消" in check.detail
+
+
+def test_saas_auto_renewal_ok_with_notice_and_cancel():
+    text = "自动续费日期前五日以显著方式提醒用户，用户可自主选择并随时取消自动续费。"
+    check = _checks(text, "saas_tos")["cn_saas_auto_renewal_notice"]
+    assert check.status == StatuteStatus.OK
+
+
+def test_saas_auto_renewal_unknown_when_clause_incomplete():
+    text = "本服务到期后自动续费。"
+    check = _checks(text, "saas_tos")["cn_saas_auto_renewal_notice"]
+    assert check.status == StatuteStatus.UNKNOWN
+
+
+def test_saas_auto_renewal_prominent_notice_without_advance_days_is_unknown():
+    text = "自动续费将显著提醒用户，用户可随时取消自动续费。"
+    check = _checks(text, "saas_tos")["cn_saas_auto_renewal_notice"]
+    assert check.status == StatuteStatus.UNKNOWN
+
+
+def test_saas_unilateral_change_violation_without_notice():
+    text = "平台有权随时单方面变更本协议及收费标准，无需通知用户，用户继续使用即视为同意。"
+    check = _checks(text, "saas_tos")["cn_saas_unilateral_change"]
+    assert check.status == StatuteStatus.VIOLATION
+    assert "格式条款" in check.detail
+
+
+def test_saas_unilateral_change_ok_with_notice_and_exit():
+    text = "平台变更本协议应提前三十日通知用户；用户不同意的，有权终止服务并申请退款。"
+    check = _checks(text, "saas_tos")["cn_saas_unilateral_change"]
+    assert check.status == StatuteStatus.OK
+
+
+def test_saas_unilateral_change_unknown_without_clause():
+    check = _checks("本服务提供在线库存管理功能。", "saas_tos")["cn_saas_unilateral_change"]
+    assert check.status == StatuteStatus.UNKNOWN
+
+
+def test_saas_liability_blanket_disclaimer_is_violation():
+    text = "无论何种原因，平台对服务中断、数据丢失概不负责，且不承担任何责任。"
+    check = _checks(text, "saas_tos")["cn_saas_liability_disclaimer"]
+    assert check.status == StatuteStatus.VIOLATION
+    assert "人身损害" in check.detail
+
+
+def test_saas_liability_ok_with_statutory_carveout():
+    text = "因不可抗力导致服务中断，平台不承担赔偿责任；但平台因故意或重大过失造成用户财产损失的，应依法承担赔偿责任。"
+    check = _checks(text, "saas_tos")["cn_saas_liability_disclaimer"]
+    assert check.status == StatuteStatus.OK
+
+
+def test_saas_liability_unknown_without_carveout():
+    text = "平台对因第三方原因导致的服务中断不承担赔偿责任。"
+    check = _checks(text, "saas_tos")["cn_saas_liability_disclaimer"]
+    assert check.status == StatuteStatus.UNKNOWN
+
+
+def test_saas_liability_user_intent_carveout_is_not_provider_carveout():
+    text = "平台不承担赔偿责任；因用户故意造成的损失除外。"
+    check = _checks(text, "saas_tos")["cn_saas_liability_disclaimer"]
+    assert check.status == StatuteStatus.UNKNOWN
+
+
+def test_saas_rules_also_self_select_for_unknown_type():
+    text = "会员服务到期后自动续费，无需另行通知，且不支持取消。"
+    check = _checks(text, "unknown")["cn_saas_auto_renewal_notice"]
+    assert check.status == StatuteStatus.VIOLATION

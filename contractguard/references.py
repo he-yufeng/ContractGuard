@@ -33,6 +33,9 @@ RULE_REFERENCES: dict[str, str] = {
     # database front page searches the current consolidated text
     "cn_overtime_pay_floor": FLK_HOME,
     "cn_social_insurance_waiver": FLK_HOME,
+    "cn_saas_auto_renewal_notice": "https://www.gov.cn/zhengce/zhengceku/2021-03/16/content_5593226.htm",
+    "cn_saas_unilateral_change": GOV_CIVIL_CODE,
+    "cn_saas_liability_disclaimer": GOV_CIVIL_CODE,
 }
 
 
@@ -170,5 +173,42 @@ STATUTE_AUDIT: dict[str, StatuteAudit] = {
             "依法参加社会保险；以现金替代或约定放弃社保的条款无效。"
         ),
         checked_points=("waiver/cash-substitute clauses are void",),
+    ),
+    "cn_saas_auto_renewal_notice": StatuteAudit(
+        rule_id="cn_saas_auto_renewal_notice",
+        excerpt=(
+            "《网络交易监督管理办法》第十八条：网络交易经营者采取自动展期、自动续费等方式提供服务的，"
+            "应当在消费者接受服务前和自动展期、自动续费等日期前五日，以显著方式提请消费者注意，"
+            "由消费者自主选择；服务期间应提供显著、简便的随时取消或变更选项，不得收取不合理费用。"
+        ),
+        checked_points=(
+            "notice at least five days before renewal, prominently",
+            "consumer opt-out / cancellation option required",
+            "no cancellation/refund block",
+        ),
+    ),
+    "cn_saas_unilateral_change": StatuteAudit(
+        rule_id="cn_saas_unilateral_change",
+        excerpt=(
+            "《民法典》第四百九十六条、第四百九十七条：格式条款提供方应提示对方注意并说明与其有"
+            "重大利害关系的条款；不合理免除或减轻己方责任、加重对方责任、限制对方主要权利的格式"
+            "条款无效。"
+        ),
+        checked_points=(
+            "changes require advance notice",
+            "users who disagree can terminate/refund",
+            "deemed acceptance without notice is a violation",
+        ),
+    ),
+    "cn_saas_liability_disclaimer": StatuteAudit(
+        rule_id="cn_saas_liability_disclaimer",
+        excerpt=(
+            "《民法典》第五百零六条：合同中的下列免责条款无效：（一）造成对方人身损害的；"
+            "（二）因故意或者重大过失造成对方财产损失的。"
+        ),
+        checked_points=(
+            "blanket disclaimer is a violation",
+            "intent/gross negligence and personal injury carve-out required",
+        ),
     ),
 }

@@ -1037,12 +1037,203 @@ _FREELANCE_RULES = [
     check_freelance_payment_schedule,
     check_freelance_ip_scope,
 ]
+_AUTO_RENEW_RE = re.compile(r"自动续费|自动展期|自动续订|自动续约|自动扣费|自动扣款")
+_AUTO_RENEW_BAD_RE = re.compile(
+    r"(?:不可|不得|不能|无法|不支持)(?:取消|退订|解除)|不予(?:退款|退还)|概不退款|"
+    r"无需(?:另行)?(?:通知|提醒)|(?:默认|视为)(?:同意|接受)?自动续费|"
+    r"(?:到期(?:后)?)?自动(?:续费|续订|续约)[^。；;]{0,24}?(?:无需|不可|不得|不能|不退)"
+)
+_AUTO_RENEW_TIMING_RE = re.compile(
+    r"(?:提前|到期前|续费日前|续费日期前|日期前)[^。；;]{0,12}?"
+    r"(?:五日|5\s*日|七天|7\s*日|五个工作日|5\s*个工作日|不少于[^。；;]{0,6}?(?:日|天|个工作日))"
+)
+_AUTO_RENEW_NOTICE_RE = re.compile(
+    r"(?:显著方式|显著)[^。；;]{0,16}?(?:提醒|通知|提示)|(?:提醒|通知|提示)[^。；;]{0,16}?(?:显著方式|显著)"
+)
+_AUTO_RENEW_CANCEL_RE = re.compile(r"随时取消|自主选择|取消或变更|取消或者变更|便捷取消|便捷地取消|退订|取消续费")
+
+
+def check_saas_auto_renewal(text: str, lang: str) -> StatuteCheck:
+    """Auto-renewal must be highlighted before charging and easy to cancel
+    (Network Transaction Supervision Measures art. 18)."""
+    basis = (
+        "《网络交易监督管理办法》第十八条（自动展期/续费提示与便捷取消）/ "
+        "Network Transaction Supervision Measures, Art. 18"
+    )
+    anchor = _AUTO_RENEW_RE.search(text)
+    if not anchor:
+        return StatuteCheck(
+            rule_id="cn_saas_auto_renewal_notice",
+            title="自动续费提示与取消 / Auto-renewal notice and cancellation",
+            basis=basis,
+            status=StatuteStatus.UNKNOWN,
+            detail="未发现自动续费条款，无法判断 / No auto-renewal clause found.",
+        )
+    bad = _AUTO_RENEW_BAD_RE.search(text)
+    if bad:
+        return StatuteCheck(
+            rule_id="cn_saas_auto_renewal_notice",
+            title="自动续费提示与取消 / Auto-renewal notice and cancellation",
+            basis=basis,
+            status=StatuteStatus.VIOLATION,
+            detail="自动续费条款排除取消/退款或省略提前显著提示：应在续费日前五日以显著方式提醒，"
+            "并允许消费者自主选择、随时便捷取消 / The auto-renewal clause blocks cancellation or "
+            "omits prior prominent notice; notice is required five days before renewal with an easy opt-out.",
+            quote=_excerpt(text, bad.group(0)),
+        )
+    if (
+        _AUTO_RENEW_TIMING_RE.search(text)
+        and _AUTO_RENEW_NOTICE_RE.search(text)
+        and _AUTO_RENEW_CANCEL_RE.search(text)
+    ):
+        return StatuteCheck(
+            rule_id="cn_saas_auto_renewal_notice",
+            title="自动续费提示与取消 / Auto-renewal notice and cancellation",
+            basis=basis,
+            status=StatuteStatus.OK,
+            detail="自动续费前有显著提示，且提供随时取消/变更选项 / Auto-renewal carries prominent prior notice "
+            "and an easy cancellation/change option.",
+            quote=_excerpt(text, anchor.group(0)),
+        )
+    return StatuteCheck(
+        rule_id="cn_saas_auto_renewal_notice",
+        title="自动续费提示与取消 / Auto-renewal notice and cancellation",
+        basis=basis,
+        status=StatuteStatus.UNKNOWN,
+        detail="发现自动续费条款，但未同时写明提前五日（或更早）显著提示和随时取消/变更选项 / "
+        "Auto-renewal found, but the clause does not state both advance prominent notice and a clear opt-out.",
+        quote=_excerpt(text, anchor.group(0)),
+    )
+
+
+_CHANGE_ANCHOR_RE = re.compile(r"(?:修改|变更|调整)[^。；;]{0,24}?(?:本协议|协议|服务条款|收费标准|服务价格|服务内容)")
+_CHANGE_BAD_RE = re.compile(
+    r"(?:无需|无须|不需|不需要)(?:另行)?(?:通知|提醒|取得|征得)|"
+    r"(?:无需|无须|不需).{0,10}?同意|(?:继续使用|继续接受).{0,10}?视为(?:同意|接受)|视为(?:接受|同意)"
+)
+_CHANGE_NOTICE_RE = re.compile(
+    r"(?:提前|不少于)[^。；;]{0,12}?(?:日|天|个工作日|三十日|30日)[^。；;]{0,18}?(?:通知|公告)"
+)
+_CHANGE_EXIT_RE = re.compile(r"(?:不同意|不接受)[^。；;]{0,24}?(?:终止|解除|停止使用|退款)")
+
+
+def check_saas_unilateral_change(text: str, lang: str) -> StatuteCheck:
+    """Standard terms cannot let the provider rewrite the contract without
+    notice and an exit (Civil Code arts. 496-497)."""
+    basis = "《民法典》第四百九十六条、第四百九十七条（格式条款提示说明义务与无效情形）/ PRC Civil Code, Arts. 496-497"
+    anchor = _CHANGE_ANCHOR_RE.search(text)
+    if not anchor:
+        return StatuteCheck(
+            rule_id="cn_saas_unilateral_change",
+            title="单方变更条款 / Unilateral change",
+            basis=basis,
+            status=StatuteStatus.UNKNOWN,
+            detail="未发现单方变更协议或收费标准的条款 / No unilateral change clause found.",
+        )
+    bad = _CHANGE_BAD_RE.search(text)
+    if bad:
+        return StatuteCheck(
+            rule_id="cn_saas_unilateral_change",
+            title="单方变更条款 / Unilateral change",
+            basis=basis,
+            status=StatuteStatus.VIOLATION,
+            detail="变更协议或收费标准无需通知/同意，或以继续使用视为同意：属于排除用户主要权利的格式条款，"
+            "应提前通知并允许用户拒绝后终止 / Changing terms or fees without notice/consent, or deeming "
+            "continued use as acceptance, is an unfair standard term; give advance notice and an exit.",
+            quote=_excerpt(text, bad.group(0)),
+        )
+    if _CHANGE_NOTICE_RE.search(text) and _CHANGE_EXIT_RE.search(text):
+        return StatuteCheck(
+            rule_id="cn_saas_unilateral_change",
+            title="单方变更条款 / Unilateral change",
+            basis=basis,
+            status=StatuteStatus.OK,
+            detail="变更条款要求提前通知，并允许不同意者终止 / Changes require advance notice and an exit "
+            "for users who do not agree.",
+            quote=_excerpt(text, anchor.group(0)),
+        )
+    return StatuteCheck(
+        rule_id="cn_saas_unilateral_change",
+        title="单方变更条款 / Unilateral change",
+        basis=basis,
+        status=StatuteStatus.UNKNOWN,
+        detail="发现变更条款，但未同时写明提前通知和用户终止/退款选择 / Change clause found, but its advance "
+        "notice and user exit are incomplete.",
+        quote=_excerpt(text, anchor.group(0)),
+    )
+
+
+_LIABILITY_ANCHOR_RE = re.compile(r"免责|不承担[^。；;]{0,12}?(?:任何)?(?:责任|赔偿)|概不负责|免除[^。；;]{0,12}?责任")
+_LIABILITY_BROAD_RE = re.compile(
+    r"(?:无论(?:何种|任何)原因|在任何情况下|在任何情形下)[^。；;]{0,32}?(?:不承担|概不负责|免除|不负责)|"
+    r"不承担任何(?:直接|间接|法律|赔偿)?(?:责任|损失|赔偿)|概不负责|全部(?:损失|责任)[^。；;]{0,12}?不承担"
+)
+_LIABILITY_CARVEOUT_RE = re.compile(
+    r"(?:故意|重大过失)[^。；;]{0,24}?(?:承担|赔偿|负责)|"
+    r"人身损害[^。；;]{0,16}?(?:承担|赔偿|负责)|"
+    r"(?:承担|赔偿|负责)[^。；;]{0,16}?(?:故意|重大过失|人身损害)"
+)
+
+
+def check_saas_liability_disclaimer(text: str, lang: str) -> StatuteCheck:
+    """Exculpatory clauses cannot cover personal injury or intentional/grossly
+    negligent property loss (Civil Code art. 506)."""
+    basis = "《民法典》第五百零六条（人身损害及故意/重大过失财产损失的免责条款无效）/ PRC Civil Code, Art. 506"
+    anchor = _LIABILITY_ANCHOR_RE.search(text)
+    if not anchor:
+        return StatuteCheck(
+            rule_id="cn_saas_liability_disclaimer",
+            title="责任限制与免责 / Liability disclaimer",
+            basis=basis,
+            status=StatuteStatus.UNKNOWN,
+            detail="未发现免责或责任限制条款 / No liability disclaimer clause found.",
+        )
+    broad = _LIABILITY_BROAD_RE.search(text)
+    if broad:
+        return StatuteCheck(
+            rule_id="cn_saas_liability_disclaimer",
+            title="责任限制与免责 / Liability disclaimer",
+            basis=basis,
+            status=StatuteStatus.VIOLATION,
+            detail="概括免除全部责任：造成人身损害或因故意/重大过失造成财产损失的免责条款依法无效 / "
+            "A blanket disclaimer cannot exclude personal injury or property loss caused intentionally "
+            "or by gross negligence.",
+            quote=_excerpt(text, broad.group(0)),
+        )
+    if _LIABILITY_CARVEOUT_RE.search(text):
+        return StatuteCheck(
+            rule_id="cn_saas_liability_disclaimer",
+            title="责任限制与免责 / Liability disclaimer",
+            basis=basis,
+            status=StatuteStatus.OK,
+            detail="责任限制保留了人身损害与故意/重大过失的法定责任边界 / The liability limit keeps "
+            "liability for personal injury and intentional/gross negligence.",
+            quote=_excerpt(text, anchor.group(0)),
+        )
+    return StatuteCheck(
+        rule_id="cn_saas_liability_disclaimer",
+        title="责任限制与免责 / Liability disclaimer",
+        basis=basis,
+        status=StatuteStatus.UNKNOWN,
+        detail="发现免责表述，但未写明故意/重大过失或人身损害的例外，无法确认责任边界 / Disclaimer "
+        "found, but its carve-out for intent/gross negligence or personal injury is not stated.",
+        quote=_excerpt(text, anchor.group(0)),
+    )
+
+
+_SAAS_RULES = [
+    check_saas_auto_renewal,
+    check_saas_unilateral_change,
+    check_saas_liability_disclaimer,
+]
+
 
 _CA_LEASE_RULES = us_ca.RULES
 
 _EMPLOYMENT_HINTS = ("劳动", "聘用", "雇佣", "employ", "probation", "试用期")
 _LEASE_HINTS = ("租赁", "出租", "承租", "lease", "rent", "tenan")
 _FREELANCE_HINTS = ("承揽", "委托开发", "外包", "freelance", "居间服务")
+_SAAS_HINTS = ("saas", "软件服务", "会员服务", "订阅服务", "服务条款", "自动续费", "云端服务")
 
 # Anchors strong enough to pin a contract to California: governing law, a
 # statute citation, or a California mailing address for the premises.
@@ -1115,6 +1306,9 @@ def run_checklist(
     freelance = contract_type == "freelance" or (
         contract_type == "unknown" and any(h in text_l or h in contract_text for h in _FREELANCE_HINTS)
     )
+    saas = contract_type in ("saas_tos", "saas") or (
+        contract_type == "unknown" and any(h in text_l or h in contract_text for h in _SAAS_HINTS)
+    )
     checks: list[StatuteCheck] = []
     if resolved in ("cn", "unknown"):
         if employment:
@@ -1125,6 +1319,8 @@ def run_checklist(
             checks.extend(rule(contract_text, lang) for rule in _LOAN_RULES)
         if freelance:
             checks.extend(rule(contract_text, lang) for rule in _FREELANCE_RULES)
+        if saas:
+            checks.extend(rule(contract_text, lang) for rule in _SAAS_RULES)
     elif lease:
         checks.extend(rule(contract_text, lang) for rule in _CA_LEASE_RULES)
     if jurisdiction == "auto" and resolved == "unknown":

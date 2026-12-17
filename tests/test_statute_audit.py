@@ -120,6 +120,32 @@ CN_PRED_BAD = (
 )
 
 
+SAAS_AUTO_OK = (
+    "本协议受中华人民共和国法律管辖。自动续费：平台将在自动续费日期前五日"
+    "以显著方式提醒用户，用户可随时取消自动续费。"
+)
+SAAS_AUTO_BAD = (
+    "本协议受中华人民共和国法律管辖。到期后自动续费，无需另行通知，"
+    "且不支持取消，费用概不退款。"
+)
+SAAS_CHANGE_OK = (
+    "本协议受中华人民共和国法律管辖。平台变更本协议应提前三十日以显著方式通知用户；"
+    "用户不同意的，有权终止服务并申请退款。"
+)
+SAAS_CHANGE_BAD = (
+    "本协议受中华人民共和国法律管辖。平台有权随时单方面变更本协议及收费标准，"
+    "无需通知用户，用户继续使用即视为同意。"
+)
+SAAS_LIABILITY_OK = (
+    "本协议受中华人民共和国法律管辖。因不可抗力导致服务中断，平台不承担赔偿责任；"
+    "但平台因故意或重大过失造成用户财产损失的，应依法承担赔偿责任。"
+)
+SAAS_LIABILITY_BAD = (
+    "本协议受中华人民共和国法律管辖。无论何种原因，平台对服务中断、"
+    "数据丢失概不负责，且不承担任何责任。"
+)
+
+
 FLIP_CASES = [
     ("us_ca_security_deposit_cap", CA_CAP_BELOW, CA_CAP_ABOVE, "lease", "en", "us-ca"),
     ("us_ca_deposit_return_deadline", CA_DEADLINE_OK, CA_DEADLINE_OVER, "lease", "en", "us-ca"),
@@ -141,6 +167,9 @@ FLIP_CASES = [
     ("cn_earnest_money_cap", CN_EARNEST_OK, CN_EARNEST_OVER, "unknown", "zh", "cn"),
     ("cn_loan_interest_cap", CN_LPR_OK, CN_LPR_OVER, "unknown", "zh", "cn"),
     ("cn_loan_no_prededucted_interest", CN_PRED_OK, CN_PRED_BAD, "unknown", "zh", "cn"),
+    ("cn_saas_auto_renewal_notice", SAAS_AUTO_OK, SAAS_AUTO_BAD, "saas_tos", "zh", "cn"),
+    ("cn_saas_unilateral_change", SAAS_CHANGE_OK, SAAS_CHANGE_BAD, "saas_tos", "zh", "cn"),
+    ("cn_saas_liability_disclaimer", SAAS_LIABILITY_OK, SAAS_LIABILITY_BAD, "saas_tos", "zh", "cn"),
 ]
 
 
