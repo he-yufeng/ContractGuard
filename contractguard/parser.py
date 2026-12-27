@@ -25,13 +25,227 @@ def extract_text(file_path: str | Path) -> str:
         return _extract_pdf(path)
     elif suffix == ".docx":
         return _extract_docx(path)
-    elif suffix in (".txt", ".md", ".rtf"):
+    elif suffix == ".rtf":
+        return _extract_rtf(path)
+    elif suffix in (".txt", ".md"):
         return path.read_text(encoding="utf-8", errors="replace")
     else:
         raise ValueError(
             f"Unsupported file type: {suffix}. "
             f"Supported: .pdf, .docx, .txt, .md, .rtf"
         )
+
+
+_RTF_CODEPAGES = {
+    932: "cp932",
+    936: "cp936",
+    949: "cp949",
+    950: "cp950",
+    1250: "cp1250",
+    1251: "cp1251",
+    1252: "cp1252",
+    65001: "utf-8",
+}
+_RTF_SKIP_DESTINATIONS = frozenset({
+    "annotation",
+    "atnauthor",
+    "atnicn",
+    "atnid",
+    "atnref",
+    "atntime",
+    "bkmkend",
+    "bkmkstart",
+    "colortbl",
+    "colorschememapping",
+    "datastore",
+    "docvar",
+    "filetbl",
+    "fldinst",
+    "fonttbl",
+    "footer",
+    "footerf",
+    "footerl",
+    "footerr",
+    "footnote",
+    "ftnsepc",
+    "ftnsep",
+    "generator",
+    "header",
+    "headerf",
+    "headerl",
+    "headerr",
+    "info",
+    "latentstyles",
+    "listoverridetable",
+    "listtable",
+    "nonshppict",
+    "object",
+    "objdata",
+    "pgdsctbl",
+    "pict",
+    "revtbl",
+    "rsidtbl",
+    "shpinst",
+    "shppict",
+    "shprslt",
+    "stylesheet",
+    "template",
+    "themedata",
+    "xmlclose",
+    "xmlnstbl",
+    "xmlopen",
+})
+_RTF_SYMBOLS = {
+    45: "",
+    92: "\\",
+    95: "-",
+    123: "{",
+    125: "}",
+    126: "\u00a0",
+}
+
+
+def _rtf_skip_fallback(data: bytes, pos: int, count: int) -> int:
+    """Skip the ANSI fallback characters that follow an RTF \\uN escape."""
+    size = len(data)
+    for _ in range(count):
+        if pos + 4 <= size and data[pos] == 92 and data[pos + 1] == 39:
+            try:
+                int(data[pos + 2 : pos + 4], 16)
+            except ValueError:
+                break
+            pos += 4
+        elif pos < size and data[pos] not in b"\\{}\r\n":
+            pos += 1
+        else:
+            break
+    return pos
+
+
+def _extract_rtf(path: Path) -> str:
+    """Extract visible text from an RTF document using its control syntax.
+
+    Skips font/stylesheet/info/picture destinations, decodes \\uN Unicode and
+    codepage-aware \\'hh byte escapes, and keeps paragraph/tab escapes. This
+    covers the Word and LibreOffice contract files in the project's scope; it
+    is not a renderer for embedded objects or nested tables.
+    """
+    data = path.read_bytes()
+    out: list[str] = []
+    pending = bytearray()
+    frames = [{"ignored": False, "uc": 1, "codepage": "cp1252"}]
+
+    def current() -> dict:
+        return frames[-1]
+
+    def flush() -> None:
+        if not pending:
+            return
+        if not current()["ignored"]:
+            out.append(bytes(pending).decode(current()["codepage"], errors="replace"))
+        pending.clear()
+
+    def emit(text: str) -> None:
+        flush()
+        if text and not current()["ignored"]:
+            out.append(text)
+
+    i = 0
+    size = len(data)
+    while i < size:
+        byte = data[i]
+        if byte == 123:  # {
+            flush()
+            parent = current()
+            frames.append(
+                {
+                    "ignored": parent["ignored"],
+                    "uc": parent["uc"],
+                    "codepage": parent["codepage"],
+                }
+            )
+            i += 1
+            continue
+        if byte == 125:  # }
+            flush()
+            if len(frames) > 1:
+                frames.pop()
+            i += 1
+            continue
+        if byte in (10, 13):
+            i += 1
+            continue
+        if byte == 92:  # backslash
+            if i + 1 >= size:
+                break
+            nxt = data[i + 1]
+            if (65 <= nxt <= 90) or (97 <= nxt <= 122):
+                j = i + 1
+                while j < size and ((65 <= data[j] <= 90) or (97 <= data[j] <= 122)):
+                    j += 1
+                word = data[i + 1 : j].decode("ascii")
+                k = j
+                sign = 1
+                if k < size and data[k] == 45:
+                    sign = -1
+                    k += 1
+                digits_start = k
+                while k < size and 48 <= data[k] <= 57:
+                    k += 1
+                number = int(data[digits_start:k]) * sign if k > digits_start else None
+                if k < size and data[k] == 32:
+                    k += 1
+                if word == "ansicpg" and number is not None:
+                    current()["codepage"] = _RTF_CODEPAGES.get(number, "cp1252")
+                elif word == "uc" and number is not None:
+                    current()["uc"] = max(0, number)
+                elif word in _RTF_SKIP_DESTINATIONS:
+                    current()["ignored"] = True
+                elif word == "bin" and number is not None:
+                    k = min(size, k + max(0, number))
+                elif word == "u" and number is not None:
+                    flush()
+                    codepoint = number + 65536 if number < 0 else number
+                    if not current()["ignored"]:
+                        out.append(chr(codepoint) if 0 <= codepoint <= 0x10FFFF else "\ufffd")
+                    k = _rtf_skip_fallback(data, k, current()["uc"])
+                elif word in ("par", "line"):
+                    emit("\n")
+                elif word == "tab":
+                    emit("\t")
+                elif word == "emdash":
+                    emit("\u2014")
+                elif word == "endash":
+                    emit("-")
+                elif word in ("lquote", "rquote"):
+                    emit("'")
+                elif word in ("ldblquote", "rdblquote"):
+                    emit('"')
+                elif word == "bullet":
+                    emit("*")
+                i = k
+                continue
+            if nxt == 39 and i + 4 <= size:  # \'hh
+                try:
+                    value = int(data[i + 2 : i + 4], 16)
+                except ValueError:
+                    i += 2
+                    continue
+                if not current()["ignored"]:
+                    pending.append(value)
+                i += 4
+                continue
+            i += 2
+            if nxt == 42:  # \* ignorable destination
+                current()["ignored"] = True
+            elif nxt in _RTF_SYMBOLS:
+                emit(_RTF_SYMBOLS[nxt])
+            continue
+        if not current()["ignored"]:
+            pending.append(byte)
+        i += 1
+    flush()
+    return "".join(out).strip()
 
 
 def _extract_pdf(path: Path) -> str:

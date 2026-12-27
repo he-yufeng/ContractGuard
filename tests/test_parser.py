@@ -244,3 +244,70 @@ def test_extract_docx_without_revisions_keeps_plain_paragraphs(tmp_path):
     doc.save(str(path))
 
     assert extract_text(path) == "A regular contract paragraph.\n\nSecond paragraph."
+
+
+def test_extract_rtf_skips_metadata_and_decodes_escapes(tmp_path):
+    path = tmp_path / "lease.rtf"
+    path.write_text(
+        r"{\rtf1\ansi\ansicpg1252{\fonttbl{\f0 Arial;}}"
+        r"{\colortbl;\red0\green0\blue0;}{\*\generator ContractGuard test;}"
+        r"\pard\b Lease Agreement\b0\par "
+        r"Fee \{net\} is due in 7 days.\tab Tenant \\ Landlord\par}",
+        encoding="ascii",
+    )
+
+    assert extract_text(path) == (
+        "Lease Agreement\nFee {net} is due in 7 days.\tTenant \\ Landlord"
+    )
+
+
+def test_extract_rtf_decodes_codepage_chinese(tmp_path):
+    path = tmp_path / "lease-cn.rtf"
+    escaped = "".join(f"\\'{byte:02x}" for byte in "租赁合同".encode("gbk"))
+    escaped_tail = "".join(f"\\'{byte:02x}" for byte in "第二十条".encode("gbk"))
+    path.write_text(
+        r"{\rtf1\ansi\ansicpg936 " + escaped + r"\par " + escaped_tail + r"\par}",
+        encoding="ascii",
+    )
+
+    assert extract_text(path) == "租赁合同\n第二十条"
+
+
+def test_extract_rtf_decodes_unicode_with_fallback(tmp_path):
+    characters = "试用期"
+    escapes = []
+    for char in characters:
+        codepoint = ord(char)
+        signed = codepoint if codepoint < 0x8000 else codepoint - 0x10000
+        escapes.append(f"\\u{signed}?")
+    path = tmp_path / "unicode.rtf"
+    path.write_text(
+        r"{\rtf1\ansi\uc1 " + "".join(escapes) + r"\par}",
+        encoding="ascii",
+    )
+
+    assert extract_text(path) == characters
+
+
+def test_extract_rtf_keeps_checklist_verdicts(tmp_path):
+    from contractguard.checklist import run_checklist
+    from contractguard.models import StatuteStatus
+
+    text = "劳动合同期限三年，试用期八个月，月工资一万元。"
+    escapes = []
+    for char in text:
+        if ord(char) < 128:
+            escapes.append(char)
+        else:
+            codepoint = ord(char)
+            signed = codepoint if codepoint < 0x8000 else codepoint - 0x10000
+            escapes.append(f"\\u{signed}?")
+    path = tmp_path / "labor.rtf"
+    path.write_text(r"{\rtf1\ansi\uc1 " + "".join(escapes) + r"\par}", encoding="ascii")
+
+    extracted = extract_text(path)
+    assert extracted == text
+    expected = {c.rule_id: c.status for c in run_checklist(text, "employment", "zh")}
+    actual = {c.rule_id: c.status for c in run_checklist(extracted, "employment", "zh")}
+    assert actual == expected
+    assert actual["cn_probation_duration_cap"] == StatuteStatus.VIOLATION

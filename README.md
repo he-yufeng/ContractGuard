@@ -104,7 +104,7 @@ That's it. Three steps, under 60 seconds.
 ## Usage
 
 ```bash
-# Scan a PDF, DOCX, or TXT
+# Scan a PDF, DOCX, RTF, or TXT
 contractguard scan lease.pdf
 
 # Pick any OpenRouter / OpenAI / Ollama model
@@ -148,7 +148,7 @@ for flag in result.red_flags:
 | Word | `.docx` | Microsoft Word documents |
 | Plain Text | `.txt` | Plain text files |
 | Markdown | `.md` | Markdown files |
-| Rich Text | `.rtf` | Rich Text Format files |
+| Rich Text | `.rtf` | Rich Text Format files; visible text, Unicode and codepage escapes are decoded |
 
 ## Supported Contract Types
 
@@ -168,7 +168,7 @@ ContractGuard automatically detects the contract type and tailors its analysis a
 
 ![ContractGuard pipeline](docs/architecture.png)
 
-1. **Parse** — Extracts text from your document (PDF, DOCX, TXT). PDFs use `pdfplumber` to handle complex layouts. DOCX uses `python-docx`, and pending tracked changes are kept inline as `[deleted: ...]` and `[inserted: ...]` so redlined numbers and clauses reach the review model.
+1. **Parse** — Extracts text from your document (PDF, DOCX, RTF, TXT). PDFs use `pdfplumber` to handle complex layouts. DOCX uses `python-docx`, and pending tracked changes are kept inline as `[deleted: ...]` and `[inserted: ...]` so redlined numbers and clauses reach the review model. RTF extracts visible text, skipping font/stylesheet/picture metadata and decoding Unicode and codepage escapes.
 
 2. **Detect** — Sends the extracted text to the LLM, which automatically identifies the contract type (lease, NDA, employment, etc.) and adjusts its analysis strategy.
 

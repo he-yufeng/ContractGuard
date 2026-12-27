@@ -101,7 +101,7 @@ contractguard scan 合同.pdf
 ## 用法详解
 
 ```bash
-# 扫描 PDF、DOCX 或 TXT
+# 扫描 PDF、DOCX、RTF 或 TXT
 contractguard scan lease.pdf
 
 # 指定任意 OpenRouter / OpenAI / Ollama 模型
@@ -145,7 +145,7 @@ for flag in result.red_flags:
 | Word | `.docx` | Microsoft Word 文档 |
 | 纯文本 | `.txt` | 纯文本文件 |
 | Markdown | `.md` | Markdown 文件 |
-| 富文本 | `.rtf` | Rich Text Format 文件 |
+| 富文本 | `.rtf` | Rich Text Format 文件；提取可见文本，解码 Unicode 与代码页转义 |
 
 ## 支持的合同类型
 
@@ -165,7 +165,7 @@ ContractGuard 自动识别合同类型并针对性分析。每种类型有特定
 
 ![ContractGuard 流程](docs/architecture.png)
 
-1. **解析** — 从文档中提取文本。PDF 使用 `pdfplumber` 处理复杂排版；DOCX 使用 `python-docx`，并把待处理的修订保留为行内 `[deleted: ...]` 与 `[inserted: ...]`，让被改写掉的数字和条款也能进入审查模型。
+1. **解析** — 从文档中提取文本（PDF、DOCX、RTF、TXT）。PDF 使用 `pdfplumber` 处理复杂排版；DOCX 使用 `python-docx`，并把待处理的修订保留为行内 `[deleted: ...]` 与 `[inserted: ...]`，让被改写掉的数字和条款也能进入审查模型；RTF 只提取可见文本，跳过字体表、样式表和图片元数据，解码 Unicode 与代码页转义。
 
 2. **识别** — 将提取的文本发送到 LLM，自动识别合同类型（租赁、NDA、劳动合同等），并调整分析策略。
 
