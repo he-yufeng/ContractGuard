@@ -115,6 +115,62 @@ def _ocr_pdf(path: Path) -> str:
     return "\n\n".join(text_parts)
 
 
+_W_NS = "{http://schemas.openxmlformats.org/wordprocessingml/2006/main}"
+_W_DELETED = {f"{_W_NS}del", f"{_W_NS}moveFrom"}
+_W_INSERTED = {f"{_W_NS}ins", f"{_W_NS}moveTo"}
+_W_TEXT = {f"{_W_NS}t", f"{_W_NS}delText"}
+_W_BREAKS = {f"{_W_NS}br", f"{_W_NS}cr"}
+
+
+def _docx_paragraph_text(paragraph) -> str:
+    """Return a paragraph's text in document order, preserving tracked changes.
+
+    python-docx's ``paragraph.text`` only reads direct runs, so it drops both
+    ``w:ins`` insertions and ``w:del``/``w:delText`` deletions. Walk the XML and
+    annotate those spans so the review model sees both the original and the
+    proposed wording instead of a sentence with its numbers missing.
+    """
+    element = paragraph._p
+    if not any(node.tag in _W_DELETED | _W_INSERTED for node in element.iter()):
+        return paragraph.text
+
+    segments: list[tuple[str | None, str]] = []
+
+    def add(mode: str | None, text: str) -> None:
+        if not text:
+            return
+        if segments and segments[-1][0] == mode:
+            segments[-1] = (mode, segments[-1][1] + text)
+        else:
+            segments.append((mode, text))
+
+    def walk(node, mode: str | None = None) -> None:
+        tag = node.tag
+        if tag in _W_DELETED:
+            mode = "deleted"
+        elif tag in _W_INSERTED and mode != "deleted":
+            mode = "inserted"
+        if tag in _W_TEXT:
+            add(mode, node.text or "")
+        elif tag == f"{_W_NS}tab":
+            add(mode, "\t")
+        elif tag in _W_BREAKS:
+            add(mode, "\n")
+        for child in node:
+            walk(child, mode)
+
+    walk(element)
+    rendered = []
+    for mode, text in segments:
+        if mode == "deleted":
+            rendered.append(f"[deleted: {text}]")
+        elif mode == "inserted":
+            rendered.append(f"[inserted: {text}]")
+        else:
+            rendered.append(text)
+    return "".join(rendered)
+
+
 def _extract_docx(path: Path) -> str:
     """Extract text from a DOCX file."""
     try:
@@ -123,5 +179,9 @@ def _extract_docx(path: Path) -> str:
         raise ImportError("python-docx is required for DOCX files: pip install python-docx")
 
     doc = Document(str(path))
-    paragraphs = [p.text for p in doc.paragraphs if p.text.strip()]
+    paragraphs = []
+    for paragraph in doc.paragraphs:
+        text = _docx_paragraph_text(paragraph)
+        if text.strip():
+            paragraphs.append(text)
     return "\n\n".join(paragraphs)

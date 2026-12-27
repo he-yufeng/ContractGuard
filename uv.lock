@@ -426,7 +426,7 @@ wheels = [
 
 [[package]]
 name = "contractguardian"
-version = "0.6.0"
+version = "0.7.0"
 source = { editable = "." }
 dependencies = [
     { name = "click" },
