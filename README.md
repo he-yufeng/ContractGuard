@@ -168,7 +168,7 @@ ContractGuard automatically detects the contract type and tailors its analysis a
 
 ![ContractGuard pipeline](docs/architecture.png)
 
-1. **Parse** — Extracts text from your document (PDF, DOCX, TXT). For PDFs, uses `pdfplumber` to handle complex layouts. For DOCX, uses `python-docx` to read all paragraphs.
+1. **Parse** — Extracts text from your document (PDF, DOCX, TXT). PDFs use `pdfplumber` to handle complex layouts. DOCX uses `python-docx`, and pending tracked changes are kept inline as `[deleted: ...]` and `[inserted: ...]` so redlined numbers and clauses reach the review model.
 
 2. **Detect** — Sends the extracted text to the LLM, which automatically identifies the contract type (lease, NDA, employment, etc.) and adjusts its analysis strategy.
 

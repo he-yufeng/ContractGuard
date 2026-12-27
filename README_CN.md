@@ -165,7 +165,7 @@ ContractGuard 自动识别合同类型并针对性分析。每种类型有特定
 
 ![ContractGuard 流程](docs/architecture.png)
 
-1. **解析** — 从文档中提取文本。PDF 使用 `pdfplumber` 处理复杂排版，DOCX 使用 `python-docx` 读取所有段落。
+1. **解析** — 从文档中提取文本。PDF 使用 `pdfplumber` 处理复杂排版；DOCX 使用 `python-docx`，并把待处理的修订保留为行内 `[deleted: ...]` 与 `[inserted: ...]`，让被改写掉的数字和条款也能进入审查模型。
 
 2. **识别** — 将提取的文本发送到 LLM，自动识别合同类型（租赁、NDA、劳动合同等），并调整分析策略。
 

@@ -168,3 +168,79 @@ def test_extract_nda():
     text = extract_text(EXAMPLES_DIR / "sample_nda.txt")
     assert "NON-DISCLOSURE AGREEMENT" in text
     assert "Confidential Information" in text
+
+
+def _revision_run(text: str, *, deleted: bool = False):
+    from docx.oxml import OxmlElement
+    from docx.oxml.ns import qn
+
+    run = OxmlElement("w:r")
+    content = OxmlElement("w:delText" if deleted else "w:t")
+    content.text = text
+    content.set(qn("xml:space"), "preserve")
+    run.append(content)
+    return run
+
+
+def _revision_wrapper(tag: str, parts: list[str], *, deleted: bool = False, revision_id: int = 1):
+    from docx.oxml import OxmlElement
+    from docx.oxml.ns import qn
+
+    wrapper = OxmlElement(tag)
+    wrapper.set(qn("w:id"), str(revision_id))
+    wrapper.set(qn("w:author"), "Tester")
+    for part in parts:
+        wrapper.append(_revision_run(part, deleted=deleted))
+    return wrapper
+
+
+def test_extract_docx_preserves_tracked_insertions_and_deletions(tmp_path):
+    from docx import Document
+
+    path = tmp_path / "tracked.docx"
+    doc = Document()
+    paragraph = doc.add_paragraph()
+    paragraph.add_run("Fee: ")
+    paragraph._p.append(_revision_wrapper("w:del", ["8", "0"], deleted=True))
+    paragraph._p.append(_revision_wrapper("w:ins", ["65"], revision_id=2))
+    paragraph.add_run(" per shipment.")
+    doc.add_paragraph("Normal clause stays unchanged.")
+    doc.save(str(path))
+
+    assert extract_text(path) == (
+        "Fee: [deleted: 80][inserted: 65] per shipment.\n\n"
+        "Normal clause stays unchanged."
+    )
+
+
+def test_extract_docx_handles_one_sided_revisions(tmp_path):
+    from docx import Document
+
+    path = tmp_path / "one-sided.docx"
+    doc = Document()
+    insertion = doc.add_paragraph()
+    insertion.add_run("Payment is due ")
+    insertion._p.append(_revision_wrapper("w:ins", ["within 7 days"], revision_id=1))
+    insertion.add_run(".")
+    deletion = doc.add_paragraph()
+    deletion.add_run("Late fee: ")
+    deletion._p.append(_revision_wrapper("w:del", ["5"], deleted=True, revision_id=2))
+    deletion.add_run("%.")
+    doc.save(str(path))
+
+    assert extract_text(path) == (
+        "Payment is due [inserted: within 7 days].\n\n"
+        "Late fee: [deleted: 5]%."
+    )
+
+
+def test_extract_docx_without_revisions_keeps_plain_paragraphs(tmp_path):
+    from docx import Document
+
+    path = tmp_path / "plain.docx"
+    doc = Document()
+    doc.add_paragraph("A regular contract paragraph.")
+    doc.add_paragraph("Second paragraph.")
+    doc.save(str(path))
+
+    assert extract_text(path) == "A regular contract paragraph.\n\nSecond paragraph."
