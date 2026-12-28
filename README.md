@@ -118,6 +118,8 @@ contractguard scan contract.pdf --json --output report.json
 # Scan a whole folder, or diff two versions of a contract
 contractguard batch ./contracts/ --output-dir reports/
 contractguard compare lease-v1.pdf lease-v2.pdf
+contractguard compare lease-v1.pdf lease-v2.pdf -o diff.html
+contractguard compare lease-v1.pdf lease-v2.pdf --json
 
 # Force a jurisdiction for the statute checks (default is auto-detect)
 contractguard scan lease.pdf --jurisdiction us-ca

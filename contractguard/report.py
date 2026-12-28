@@ -278,6 +278,73 @@ def generate_markdown_report(result: AnalysisResult, lang: str = "en") -> str:
     return "\n".join(lines)
 
 
+def generate_comparison_markdown(comparison: ContractComparison, lang: str = "en") -> str:
+    """Generate a markdown report for the diff between two contract versions."""
+    zh = lang == "zh"
+    delta = comparison.score_delta
+    lines = [
+        "# ContractGuard 合同对比报告" if zh else "# ContractGuard Contract Comparison",
+        "",
+        (
+            f"**公平性评分：** {comparison.grade_before} ({comparison.score_before}/100)"
+            f" → {comparison.grade_after} ({comparison.score_after}/100) ({delta:+d})"
+            if zh
+            else f"**Fairness:** {comparison.grade_before} ({comparison.score_before}/100)"
+            f" → {comparison.grade_after} ({comparison.score_after}/100) ({delta:+d})"
+        ),
+        "",
+    ]
+
+    sections = [
+        (
+            "已解决的严重问题" if zh else "Red Flags Resolved",
+            comparison.resolved_red_flags,
+        ),
+        (
+            "新增严重问题" if zh else "New Red Flags",
+            comparison.added_red_flags,
+        ),
+        (
+            "已解决的提醒" if zh else "Warnings Resolved",
+            comparison.resolved_warnings,
+        ),
+        (
+            "新增提醒" if zh else "New Warnings",
+            comparison.added_warnings,
+        ),
+    ]
+    for heading, issues in sections:
+        if not issues:
+            continue
+        lines.extend([f"## {heading}", ""])
+        for i, issue in enumerate(issues, 1):
+            lines.extend([
+                f"### {i}. {issue.title}",
+                "",
+                f"**{'条款：' if zh else 'Clause:'}** {issue.clause}",
+                "",
+                f"> {issue.quote}",
+                "",
+                issue.explanation,
+                "",
+                f"**{'建议：' if zh else 'Suggestion:'}** {issue.suggestion}",
+                "",
+            ])
+            if issue.redline:
+                lines.extend([f"**{_redline_label(lang)}** {issue.redline}", ""])
+
+    if not any(issues for _, issues in sections):
+        lines.extend([
+            "两个版本之间没有新增或解决的标记问题。" if zh
+            else "No change in flagged issues between the two versions.",
+            "",
+        ])
+
+    lang_key = "zh" if zh else "en"
+    lines.extend(["---", "", DISCLAIMER[lang_key], "", SCOPE_NOTE[lang_key]])
+    return "\n".join(lines)
+
+
 def print_batch_summary(items: list[BatchItem]) -> None:
     """Print a table summarizing a batch run: one row per contract, plus totals."""
     summary = summarize_batch(items)

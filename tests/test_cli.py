@@ -74,3 +74,22 @@ def test_write_report_pdf_suffix_writes_a_real_pdf(tmp_path):
         text = "\n".join(page.extract_text() or "" for page in pdf.pages)
     assert "ContractGuard Analysis Report" in text
     assert "Non-refundable deposit" in text
+
+
+def test_scan_without_json_still_prints_report(tmp_path, monkeypatch):
+    from click.testing import CliRunner
+
+    from contractguard.cli import scan
+
+    contract = tmp_path / "lease.txt"
+    contract.write_text("a lease", encoding="utf-8")
+    monkeypatch.setattr("contractguard.parser.extract_text", lambda *a, **k: "lease text")
+    monkeypatch.setattr(
+        "contractguard.analyzer.analyze_contract", lambda **k: _sample_result()
+    )
+
+    result = CliRunner().invoke(scan, [str(contract), "--no-checklist"])
+
+    assert result.exit_code == 0, result.output
+    assert result.exception is None
+    assert "Non-refundable deposit" in result.output
