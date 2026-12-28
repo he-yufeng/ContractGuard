@@ -2,9 +2,17 @@
 
 from __future__ import annotations
 
+import json
 from dataclasses import dataclass, field
 
 from contractguard.models import AnalysisResult, Issue
+
+
+def _issue_dict(issue: Issue) -> dict:
+    data = issue.model_dump(mode="json")
+    if not data.get("redline"):
+        data.pop("redline", None)
+    return data
 
 
 @dataclass
@@ -24,6 +32,23 @@ class ContractComparison:
     def score_delta(self) -> int:
         """Positive when the later version is fairer."""
         return self.score_after - self.score_before
+
+    def to_dict(self) -> dict:
+        """Serializable comparison payload; empty per-issue redlines are omitted."""
+        return {
+            "score_before": self.score_before,
+            "score_after": self.score_after,
+            "score_delta": self.score_delta,
+            "grade_before": self.grade_before,
+            "grade_after": self.grade_after,
+            "added_red_flags": [_issue_dict(issue) for issue in self.added_red_flags],
+            "resolved_red_flags": [_issue_dict(issue) for issue in self.resolved_red_flags],
+            "added_warnings": [_issue_dict(issue) for issue in self.added_warnings],
+            "resolved_warnings": [_issue_dict(issue) for issue in self.resolved_warnings],
+        }
+
+    def to_json(self, *, indent: int | None = 2) -> str:
+        return json.dumps(self.to_dict(), indent=indent, ensure_ascii=False)
 
 
 def _diff_by_title(before: list[Issue], after: list[Issue]) -> tuple[list[Issue], list[Issue]]:

@@ -53,25 +53,25 @@ def scan(file: str, model: str | None, api_key: str | None, base_url: str | None
     from contractguard.parser import extract_text
     from contractguard.report import print_report
 
-    if json_output:
-        # Progress chrome must not pollute stdout when the payload is JSON
-        # for a pipe; status lines go to stderr instead.
-        console = Console(stderr=True)
+    # Progress chrome must not pollute stdout when the payload is JSON for a
+    # pipe; status lines go to stderr instead. Non-JSON output keeps using the
+    # module console (and must stay bound in that branch).
+    output_console = Console(stderr=True) if json_output else console
 
     model = model or DEFAULT_MODEL
 
     # Step 1: Parse document
-    with console.status("[bold blue]Parsing document...[/bold blue]"):
+    with output_console.status("[bold blue]Parsing document...[/bold blue]"):
         try:
             text = extract_text(file)
         except Exception as e:
-            console.print(f"[bold red]Error:[/bold red] {e}")
+            output_console.print(f"[bold red]Error:[/bold red] {e}")
             sys.exit(1)
 
-    console.print(f"[green]\u2714[/green] Parsed {Path(file).name} ({len(text):,} characters)")
+    output_console.print(f"[green]\u2714[/green] Parsed {Path(file).name} ({len(text):,} characters)")
 
     # Step 2: Analyze with LLM
-    with console.status(f"[bold blue]Analyzing contract with {model}...[/bold blue]"):
+    with output_console.status(f"[bold blue]Analyzing contract with {model}...[/bold blue]"):
         try:
             result = analyze_contract(
                 contract_text=text,
@@ -81,7 +81,7 @@ def scan(file: str, model: str | None, api_key: str | None, base_url: str | None
                 lang=lang,
             )
         except Exception as e:
-            console.print(f"[bold red]Error:[/bold red] {e}")
+            output_console.print(f"[bold red]Error:[/bold red] {e}")
             sys.exit(1)
 
     # Step 3: Deterministic statute checks (no LLM involved)
@@ -100,7 +100,7 @@ def scan(file: str, model: str | None, api_key: str | None, base_url: str | None
     # Step 4: Save report if requested
     if output:
         _write_report(result, output, json_output=json_output, lang=lang)
-        console.print(f"\n[green]\u2714[/green] Report saved to {output}")
+        output_console.print(f"\n[green]\u2714[/green] Report saved to {output}")
 
 
 @main.command()
@@ -176,23 +176,29 @@ def batch(path: str, model: str | None, api_key: str | None, base_url: str | Non
 @click.option("--api-key", "-k", envvar="OPENROUTER_API_KEY", help="API key (or set OPENROUTER_API_KEY)")
 @click.option("--base-url", "-u", envvar="OPENROUTER_BASE_URL", help="API base URL")
 @click.option("--lang", "-l", type=click.Choice(["en", "zh"]), default="en", help="Analysis language (en or zh)")
+@click.option("--output", "-o", type=click.Path(),
+              help="Save comparison to .md, .html, .pdf, or .json")
+@click.option("--json", "json_output", is_flag=True, help="Output raw JSON instead of formatted comparison")
 def compare(before: str, after: str, model: str | None, api_key: str | None,
-            base_url: str | None, lang: str):
+            base_url: str | None, lang: str, output: str | None, json_output: bool):
     """Compare two versions of a contract and show what changed.
 
     \b
     Examples:
         contractguard compare lease-v1.pdf lease-v2.pdf
+        contractguard compare lease-v1.pdf lease-v2.pdf -o diff.html
+        contractguard compare lease-v1.pdf lease-v2.pdf --json
     """
     from contractguard.analyzer import DEFAULT_MODEL, analyze_contract
     from contractguard.compare import compare_results
     from contractguard.parser import extract_text
     from contractguard.report import print_comparison
 
+    output_console = Console(stderr=True) if json_output else console
     model = model or DEFAULT_MODEL
 
     def _analyze(path: str, label: str) -> object:
-        with console.status(f"[bold blue]Analyzing {label}...[/bold blue]"):
+        with output_console.status(f"[bold blue]Analyzing {label}...[/bold blue]"):
             try:
                 return analyze_contract(
                     contract_text=extract_text(path),
@@ -202,12 +208,19 @@ def compare(before: str, after: str, model: str | None, api_key: str | None,
                     lang=lang,
                 )
             except Exception as e:
-                console.print(f"[bold red]Error analyzing {label}:[/bold red] {e}")
+                output_console.print(f"[bold red]Error analyzing {label}:[/bold red] {e}")
                 sys.exit(1)
 
     before_result = _analyze(before, Path(before).name)
     after_result = _analyze(after, Path(after).name)
-    print_comparison(compare_results(before_result, after_result))
+    comparison = compare_results(before_result, after_result)
+    if json_output:
+        print(comparison.to_json(indent=2))
+    else:
+        print_comparison(comparison)
+    if output:
+        _write_comparison(comparison, output, json_output=json_output, lang=lang)
+        output_console.print(f"\n[green]✔[/green] Comparison saved to {output}")
 
 
 @main.command()
@@ -236,6 +249,29 @@ def _write_report(result, output: str, json_output: bool = False, lang: str = "e
     if not json_output and output.lower().endswith(".pdf"):
         # PDF is binary: render through the pdf pipeline instead of writing text.
         if write_pdf_report(result, lang, str(output_path)) is None:
+            raise click.ClickException(
+                "PDF export needs reportlab (bundled by default) or the pdf extra."
+            )
+        return
+    output_path.write_text(content, encoding="utf-8")
+
+
+def _write_comparison(comparison, output: str, json_output: bool = False, lang: str = "en") -> None:
+    from contractguard.html import generate_comparison_html, write_comparison_pdf
+    from contractguard.report import generate_comparison_markdown
+
+    lower = output.lower()
+    is_json = json_output or lower.endswith(".json")
+    if is_json:
+        content = comparison.to_json(indent=2) + "\n"
+    elif lower.endswith((".html", ".htm")):
+        content = generate_comparison_html(comparison, lang)
+    else:
+        content = generate_comparison_markdown(comparison, lang)
+    output_path = Path(output)
+    output_path.parent.mkdir(parents=True, exist_ok=True)
+    if not is_json and lower.endswith(".pdf"):
+        if write_comparison_pdf(comparison, lang, str(output_path)) is None:
             raise click.ClickException(
                 "PDF export needs reportlab (bundled by default) or the pdf extra."
             )

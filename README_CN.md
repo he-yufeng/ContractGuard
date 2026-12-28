@@ -115,6 +115,8 @@ contractguard scan contract.pdf --json --output report.json
 # 扫描整个文件夹，或对比两个版本的合同
 contractguard batch ./contracts/ --output-dir reports/
 contractguard compare lease-v1.pdf lease-v2.pdf
+contractguard compare lease-v1.pdf lease-v2.pdf -o diff.html
+contractguard compare lease-v1.pdf lease-v2.pdf --json
 
 # 强制指定法条核查的法域（默认 auto 自动识别）
 contractguard scan lease.pdf --jurisdiction us-ca
