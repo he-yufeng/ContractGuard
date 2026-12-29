@@ -22,7 +22,12 @@ from pathlib import Path
 from contractguard.checklist import run_checklist
 from contractguard.models import StatuteStatus
 
-CORPUS_DIR = Path(__file__).resolve().parent.parent / "corpus"
+_PACKAGED_CORPUS_DIR = Path(__file__).resolve().parent / "corpus"
+CORPUS_DIR = (
+    _PACKAGED_CORPUS_DIR
+    if _PACKAGED_CORPUS_DIR.is_dir()
+    else Path(__file__).resolve().parent.parent / "corpus"
+)
 
 
 @dataclass
