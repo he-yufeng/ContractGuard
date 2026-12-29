@@ -225,7 +225,7 @@ def compare(before: str, after: str, model: str | None, api_key: str | None,
 
 
 @main.command()
-@click.argument("file", type=click.Path(exists=True))
+@click.argument("path", metavar="PATH", type=click.Path(exists=True, path_type=Path))
 @click.option("--jurisdiction", "-j", type=click.Choice(["auto", "cn", "us-ca"]), default="auto",
               help="Jurisdiction for the statute checks (default: auto-detect)")
 @click.option("--contract-type", "-t",
@@ -233,37 +233,77 @@ def compare(before: str, after: str, model: str | None, api_key: str | None,
               default="auto", help="Contract type hint (default: topic-based auto-selection)")
 @click.option("--lang", "-l", type=click.Choice(["en", "zh"]), default="en", help="Report language (en or zh)")
 @click.option("--json", "json_output", is_flag=True, help="Output raw JSON instead of a formatted report")
-@click.option("--output", "-o", type=click.Path(), help="Save report to .md, .html, or .json")
+@click.option("--output", "-o", type=click.Path(), help="Save report to .md, .html, or .json (single file)")
+@click.option("--output-dir", type=click.Path(file_okay=False, path_type=Path),
+              help="Save one Markdown report per file (directory input)")
 @click.option("--fail-on-violation", is_flag=True,
               help="Exit with status 1 when any statute check reports a violation")
-def check(file: str, jurisdiction: str, contract_type: str, lang: str,
-          json_output: bool, output: str | None, fail_on_violation: bool):
+def check(path: Path, jurisdiction: str, contract_type: str, lang: str,
+          json_output: bool, output: str | None, output_dir: Path | None, fail_on_violation: bool):
     """Run deterministic statute checks without an LLM or API key.
 
-    Supports PDF, DOCX, RTF, TXT, and Markdown files.
+    Accepts one file or a directory (searched recursively for PDF, DOCX, RTF,
+    TXT, and Markdown files). In a directory, one unreadable file is reported
+    without aborting the rest.
 
     \b
     Examples:
         contractguard check lease.pdf
         contractguard check lease.pdf --jurisdiction us-ca --json
         contractguard check labor.docx --contract-type employment --fail-on-violation
+        contractguard check ./contracts --json --fail-on-violation
+        contractguard check ./contracts --output-dir reports/
     """
     from contractguard.checklist import run_checklist
+    from contractguard.directory_check import check_directory
     from contractguard.models import ChecklistReport
     from contractguard.parser import extract_text
-    from contractguard.report import print_checklist_report
+    from contractguard.report import print_checklist_directory_report, print_checklist_report
 
     output_console = Console(stderr=True) if json_output else console
+    resolved_type = "unknown" if contract_type == "auto" else contract_type
+
+    if path.is_dir():
+        if output:
+            raise click.UsageError("--output is for a single file; use --output-dir with a directory")
+        if output_dir:
+            root_resolved = path.resolve()
+            out_resolved = output_dir.resolve()
+            if (
+                out_resolved == root_resolved
+                or out_resolved.is_relative_to(root_resolved)
+                or root_resolved.is_relative_to(out_resolved)
+            ):
+                raise click.UsageError("--output-dir must be outside the input directory")
+        report = check_directory(path, resolved_type, lang, jurisdiction=jurisdiction)
+        if json_output:
+            print(report.to_json(indent=2))
+        else:
+            print_checklist_directory_report(report, lang)
+        if output_dir:
+            written = 0
+            for item in report.results:
+                target = output_dir / (item.file + ".md")
+                target.parent.mkdir(parents=True, exist_ok=True)
+                _write_checklist(item, str(target), lang=lang)
+                written += 1
+            if written:
+                output_console.print(f"\n[green]✔[/green] {written} report(s) saved to {output_dir}")
+        if report.errors or (fail_on_violation and report.summary()["violations"]):
+            sys.exit(1)
+        return
+    if output_dir:
+        raise click.UsageError("--output-dir applies to a directory; use --output for a single file")
+
     try:
-        text = extract_text(file)
+        text = extract_text(path)
     except Exception as e:
         output_console.print(f"[bold red]Error:[/bold red] {e}")
         sys.exit(1)
 
-    resolved_type = "unknown" if contract_type == "auto" else contract_type
     checks = run_checklist(text, resolved_type, lang, jurisdiction=jurisdiction)
     report = ChecklistReport(
-        file=Path(file).name,
+        file=path.name,
         contract_type=resolved_type,
         jurisdiction=jurisdiction,
         statute_checks=checks,

@@ -1,0 +1,262 @@
+"""Offline deterministic checks across a directory of contract files."""
+
+from __future__ import annotations
+
+import json
+
+from click.testing import CliRunner
+
+import contractguard.directory_check as directory_check
+from contractguard.cli import check
+
+CA_LEASE_BAD = (
+    "RESIDENTIAL LEASE governed by the laws of the State of California. "
+    "Monthly rent shall be $3,200.00. "
+    "Tenant shall pay a security deposit of $6,400.00, non-refundable."
+)
+CA_LEASE_SAFE = (
+    "RESIDENTIAL LEASE governed by the laws of the State of California. "
+    "Monthly rent shall be $2,000.00. Security deposit is $2,000.00."
+)
+
+
+def _write(path, text):
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text(text, encoding="utf-8")
+
+
+def test_directory_check_json_summarizes_violations_and_ignores_other_files(tmp_path):
+    contracts = tmp_path / "contracts"
+    _write(contracts / "safe.txt", CA_LEASE_SAFE)
+    _write(contracts / "nested" / "bad.txt", CA_LEASE_BAD)
+    _write(contracts / "notes.png", "not a contract")
+
+    result = CliRunner().invoke(
+        check,
+        [str(contracts), "--json", "--contract-type", "lease", "--jurisdiction", "us-ca"],
+    )
+
+    assert result.exit_code == 0, result.output
+    assert result.exception is None
+    payload = json.loads(result.stdout)
+    assert payload["root"] == contracts.name
+    assert payload["contract_type"] == "lease"
+    assert payload["jurisdiction"] == "us-ca"
+    assert [item["file"] for item in payload["results"]] == ["nested/bad.txt", "safe.txt"]
+    assert payload["errors"] == []
+    bad = payload["results"][0]
+    assert {check["rule_id"]: check["status"] for check in bad["statute_checks"]}[
+        "us_ca_security_deposit_cap"
+    ] == "violation"
+    assert payload["summary"]["files"] == 2
+    assert payload["summary"]["processed"] == 2
+    assert payload["summary"]["errors"] == 0
+    assert payload["summary"]["files_with_violations"] == 1
+    assert payload["summary"]["violations"] >= 2
+    assert payload["summary"]["ok"] >= 1
+
+
+def test_directory_check_fail_on_violation_gates_ci(tmp_path):
+    contracts = tmp_path / "contracts"
+    _write(contracts / "bad.txt", CA_LEASE_BAD)
+    _write(contracts / "safe.txt", CA_LEASE_SAFE)
+    runner = CliRunner()
+
+    failing = runner.invoke(
+        check,
+        [
+            str(contracts),
+            "--contract-type", "lease",
+            "--jurisdiction", "us-ca",
+            "--fail-on-violation",
+        ],
+    )
+    assert failing.exit_code == 1
+    assert "bad.txt" in failing.output
+    assert "violation" in failing.output.lower()
+
+    safe_dir = tmp_path / "safe"
+    _write(safe_dir / "safe.txt", CA_LEASE_SAFE)
+    passing = runner.invoke(
+        check,
+        [
+            str(safe_dir),
+            "--contract-type", "lease",
+            "--jurisdiction", "us-ca",
+            "--fail-on-violation",
+        ],
+    )
+    assert passing.exit_code == 0, passing.output
+
+
+def test_directory_check_isolates_parse_errors_and_exits_nonzero(tmp_path, monkeypatch):
+    contracts = tmp_path / "contracts"
+    _write(contracts / "good.txt", CA_LEASE_SAFE)
+    _write(contracts / "broken.pdf", "not really a pdf")
+    real_extract = directory_check.extract_text
+
+    def fake_extract(path):
+        if path.name == "broken.pdf":
+            raise ValueError("cannot read PDF")
+        return real_extract(path)
+
+    monkeypatch.setattr(directory_check, "extract_text", fake_extract)
+
+    result = CliRunner().invoke(
+        check,
+        [str(contracts), "--json", "--contract-type", "lease", "--jurisdiction", "us-ca"],
+    )
+
+    assert result.exit_code == 1
+    payload = json.loads(result.stdout)
+    assert [item["file"] for item in payload["results"]] == ["good.txt"]
+    assert payload["errors"] == [{"file": "broken.pdf", "error": "cannot read PDF"}]
+    assert payload["summary"]["files"] == 2
+    assert payload["summary"]["processed"] == 1
+    assert payload["summary"]["errors"] == 1
+
+
+def test_directory_check_empty_directory_reports_zeroes(tmp_path):
+    contracts = tmp_path / "empty"
+    contracts.mkdir()
+
+    json_result = CliRunner().invoke(check, [str(contracts), "--json"])
+    assert json_result.exit_code == 0, json_result.output
+    payload = json.loads(json_result.stdout)
+    assert payload["results"] == []
+    assert payload["errors"] == []
+    assert payload["summary"] == {
+        "files": 0,
+        "processed": 0,
+        "errors": 0,
+        "checks": 0,
+        "violations": 0,
+        "ok": 0,
+        "unknown": 0,
+        "files_with_violations": 0,
+    }
+
+    text_result = CliRunner().invoke(check, [str(contracts)])
+    assert text_result.exit_code == 0, text_result.output
+    assert "No supported contract files found" in text_result.output
+
+
+def test_directory_check_output_dir_mirrors_relative_paths_and_rejects_output(tmp_path):
+    contracts = tmp_path / "contracts"
+    _write(contracts / "safe.txt", CA_LEASE_SAFE)
+    _write(contracts / "nested" / "bad.txt", CA_LEASE_BAD)
+    _write(contracts / "nested" / "safe.txt", CA_LEASE_SAFE)
+    out_dir = tmp_path / "reports"
+    runner = CliRunner()
+
+    result = runner.invoke(
+        check,
+        [
+            str(contracts),
+            "--contract-type", "lease",
+            "--jurisdiction", "us-ca",
+            "--output-dir", str(out_dir),
+        ],
+    )
+
+    assert result.exit_code == 0, result.output
+    safe_report = out_dir / "safe.txt.md"
+    bad_report = out_dir / "nested" / "bad.txt.md"
+    nested_safe_report = out_dir / "nested" / "safe.txt.md"
+    assert safe_report.exists() and bad_report.exists() and nested_safe_report.exists()
+    assert "# ContractGuard Statute Check Report" in safe_report.read_text(encoding="utf-8")
+    assert "Security deposit cap" in bad_report.read_text(encoding="utf-8")
+    assert "Security deposit cap" in nested_safe_report.read_text(encoding="utf-8")
+
+    rejected = runner.invoke(
+        check,
+        [str(contracts), "--output", str(tmp_path / "report.md")],
+    )
+    assert rejected.exit_code == 2
+    assert "use --output-dir with a directory" in rejected.output
+
+    single_rejected = runner.invoke(
+        check,
+        [str(contracts / "safe.txt"), "--output-dir", str(out_dir)],
+    )
+    assert single_rejected.exit_code == 2
+    assert "use --output for a single file" in single_rejected.output
+
+
+def test_directory_check_rejects_output_dir_overlapping_input(tmp_path):
+    contracts = tmp_path / "contracts"
+    _write(contracts / "safe.txt", CA_LEASE_SAFE)
+    runner = CliRunner()
+
+    for target in (contracts, contracts / "reports", tmp_path):
+        result = runner.invoke(
+            check,
+            [str(contracts), "--contract-type", "lease", "--jurisdiction", "us-ca",
+             "--output-dir", str(target)],
+        )
+        assert result.exit_code == 2
+        assert "must be outside the input directory" in result.output
+
+    # the source contract was never overwritten
+    assert (contracts / "safe.txt").read_text(encoding="utf-8") == CA_LEASE_SAFE
+
+
+def test_directory_check_output_dir_keeps_same_stem_different_extensions_apart(tmp_path):
+    contracts = tmp_path / "contracts"
+    _write(contracts / "lease.md", CA_LEASE_SAFE)
+    _write(contracts / "lease.txt", CA_LEASE_BAD)
+    out_dir = tmp_path / "reports"
+
+    result = CliRunner().invoke(
+        check,
+        [str(contracts), "--contract-type", "lease", "--jurisdiction", "us-ca",
+         "--output-dir", str(out_dir)],
+    )
+
+    assert result.exit_code == 0, result.output
+    assert (out_dir / "lease.md.md").exists()
+    assert (out_dir / "lease.txt.md").exists()
+    assert "Security deposit cap" in (out_dir / "lease.txt.md").read_text(encoding="utf-8")
+
+
+def test_directory_check_isolates_rule_failures_and_reports_valid_json(tmp_path, monkeypatch):
+    contracts = tmp_path / "contracts"
+    _write(contracts / "good.txt", CA_LEASE_SAFE)
+    _write(contracts / "explode.txt", "EXPLODE")
+    real_run = directory_check.run_checklist
+
+    def fake_run(text, *args, **kwargs):
+        if text == "EXPLODE":
+            raise RuntimeError("rule boom")
+        return real_run(text, *args, **kwargs)
+
+    monkeypatch.setattr(directory_check, "run_checklist", fake_run)
+
+    result = CliRunner().invoke(
+        check,
+        [str(contracts), "--json", "--contract-type", "lease", "--jurisdiction", "us-ca"],
+    )
+
+    assert result.exit_code == 1
+    payload = json.loads(result.stdout)
+    assert [item["file"] for item in payload["results"]] == ["good.txt"]
+    assert payload["errors"] == [{"file": "explode.txt", "error": "rule boom"}]
+    assert payload["summary"]["processed"] == 1
+    assert payload["summary"]["errors"] == 1
+
+
+def test_single_file_json_shape_is_unchanged(tmp_path):
+    contract = tmp_path / "lease.txt"
+    _write(contract, CA_LEASE_BAD)
+
+    result = CliRunner().invoke(
+        check,
+        [str(contract), "--json", "--contract-type", "lease", "--jurisdiction", "us-ca"],
+    )
+
+    assert result.exit_code == 0, result.output
+    payload = json.loads(result.stdout)
+    assert payload["file"] == "lease.txt"
+    assert payload["contract_type"] == "lease"
+    assert payload["jurisdiction"] == "us-ca"
+    assert set(payload) == {"file", "contract_type", "jurisdiction", "statute_checks"}

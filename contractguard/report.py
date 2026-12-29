@@ -5,12 +5,14 @@ from __future__ import annotations
 from pathlib import Path
 
 from rich.console import Console
+from rich.markup import escape
 from rich.panel import Panel
 from rich.table import Table
 from rich.text import Text
 
 from contractguard.batch import BatchItem, summarize_batch
 from contractguard.compare import ContractComparison
+from contractguard.directory_check import DirectoryCheckReport
 from contractguard.disclaimers import DISCLAIMER, SCOPE_NOTE
 from contractguard.models import (
     AnalysisResult,
@@ -182,6 +184,68 @@ def print_checklist_report(report: ChecklistReport, lang: str = "en") -> None:
     else:
         console.print("\n[dim]No applicable statute rules ran.[/dim]")
     console.print(f"\n[dim]{DISCLAIMER['zh' if lang == 'zh' else 'en']}[/dim]")
+
+
+def print_checklist_directory_report(report: DirectoryCheckReport, lang: str = "en") -> None:
+    """Print a directory-wide checklist summary with detailed violations."""
+    zh = lang == "zh"
+    summary = report.summary()
+    files_label = f"{summary['files']} 个文件" if zh else f"{summary['files']} file(s)"
+    console.print()
+    console.print(
+        f"[bold cyan]ContractGuard Statute Checks[/bold cyan] · {escape(report.root)} "
+        f"({files_label})"
+    )
+    console.print(f"[dim]{escape(report.contract_type)} · {escape(report.jurisdiction)}[/dim]")
+    if not report.results and not report.errors:
+        console.print(
+            "\n[dim]未找到受支持的合同文件。[/dim]" if zh else "\n[dim]No supported contract files found.[/dim]"
+        )
+    for item in report.results:
+        checks = item.statute_checks
+        violations = sum(1 for check in checks if check.status.value == "violation")
+        ok = sum(1 for check in checks if check.status.value == "ok")
+        unknown = sum(1 for check in checks if check.status.value == "unknown")
+        color = "red" if violations else "green"
+        if zh:
+            counts = f"{violations} 个违规 · {ok} 合规 · {unknown} 待定"
+        else:
+            counts = f"{violations} violation(s) · {ok} ok · {unknown} unknown"
+        console.print(f"\n[bold]{escape(item.file)}[/bold] · [{color}]{counts}[/{color}]")
+        if not checks:
+            console.print(
+                "  [dim]未运行适用的法条规则。[/dim]" if zh else "  [dim]No applicable statute rules ran.[/dim]"
+            )
+            continue
+        for check in checks:
+            if check.status.value != "violation":
+                continue
+            ref = reference_for(check.rule_id)
+            if ref:
+                basis = f"[link={escape(ref)}]{escape(check.basis)}[/link]"
+            else:
+                basis = escape(check.basis)
+            console.print(f"  [red]x[/red] [bold]{escape(check.title)}[/bold] ({basis})")
+            console.print(f"     {escape(check.detail)}")
+            if check.quote:
+                console.print(f'     [italic]"{escape(check.quote)}"[/italic]')
+    for error in report.errors:
+        console.print(
+            f"\n[red]x[/red] [bold]{escape(error['file'])}[/bold]: {escape(error['error'])}"
+        )
+    if zh:
+        console.print(
+            f"\n[bold]汇总：[/bold]{summary['files']} 个文件，"
+            f"{summary['violations']} 个违规，{summary['ok']} 合规，"
+            f"{summary['unknown']} 待定，{summary['errors']} 个错误"
+        )
+    else:
+        console.print(
+            f"\n[bold]Summary:[/bold] {summary['files']} file(s), "
+            f"{summary['violations']} violation(s), {summary['ok']} ok, "
+            f"{summary['unknown']} unknown, {summary['errors']} error(s)"
+        )
+    console.print(f"\n[dim]{DISCLAIMER['zh' if zh else 'en']}[/dim]")
 
 
 def _statute_markdown_lines(checks: list[StatuteCheck], lang: str = "en") -> list[str]:
