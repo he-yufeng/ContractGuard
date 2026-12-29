@@ -48,6 +48,21 @@ class StatuteCheck(BaseModel):
     quote: str = Field(default="", description="Clause excerpt the verdict rests on")
 
 
+class ChecklistReport(BaseModel):
+    """Offline deterministic statute-check output for one document."""
+
+    file: str = Field(description="Input file name")
+    contract_type: str = Field(default="unknown", description="Contract type hint used for rules")
+    jurisdiction: str = Field(default="auto", description="Jurisdiction selector")
+    statute_checks: list[StatuteCheck] = Field(
+        default_factory=list, description="Deterministic statute-rule verdicts"
+    )
+
+    def to_json(self, *, indent: int | None = 2) -> str:
+        """JSON for the --json CLI output."""
+        return json.dumps(self.model_dump(mode="json"), indent=indent, ensure_ascii=False)
+
+
 class Issue(BaseModel):
     """A single identified issue in the contract."""
 

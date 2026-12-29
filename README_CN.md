@@ -118,6 +118,11 @@ contractguard compare lease-v1.pdf lease-v2.pdf
 contractguard compare lease-v1.pdf lease-v2.pdf -o diff.html
 contractguard compare lease-v1.pdf lease-v2.pdf --json
 
+# 不配置 API Key 也能跑确定性法条核查；--fail-on-violation 可用于 CI 门禁
+contractguard check lease.pdf
+contractguard check lease.pdf --jurisdiction us-ca --json
+contractguard check lease.pdf --fail-on-violation
+
 # 强制指定法条核查的法域（默认 auto 自动识别）
 contractguard scan lease.pdf --jurisdiction us-ca
 
@@ -167,7 +172,7 @@ ContractGuard 自动识别合同类型并针对性分析。每种类型有特定
 
 ![ContractGuard 流程](docs/architecture.png)
 
-1. **解析** — 从文档中提取文本（PDF、DOCX、RTF、TXT）。PDF 使用 `pdfplumber` 处理复杂排版；DOCX 使用 `python-docx`，并把待处理的修订保留为行内 `[deleted: ...]` 与 `[inserted: ...]`，让被改写掉的数字和条款也能进入审查模型；RTF 只提取可见文本，跳过字体表、样式表和图片元数据，解码 Unicode 与代码页转义。
+1. **解析**：从文档中提取文本（PDF、DOCX、RTF、TXT）。PDF 使用 `pdfplumber` 处理复杂排版；DOCX 使用 `python-docx`，按文档顺序读取表格单元格，并把待处理的修订保留为行内 `[deleted: ...]` 与 `[inserted: ...]`，让被改写掉的数字和条款也能进入审查模型；确定性法条核查改用有效文本，忽略删除内容并采用插入内容；RTF 只提取可见文本，跳过字体表、样式表和图片元数据，解码 Unicode 与代码页转义。
 
 2. **识别** — 将提取的文本发送到 LLM，自动识别合同类型（租赁、NDA、劳动合同等），并调整分析策略。
 

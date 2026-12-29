@@ -224,6 +224,61 @@ def compare(before: str, after: str, model: str | None, api_key: str | None,
 
 
 @main.command()
+@click.argument("file", type=click.Path(exists=True))
+@click.option("--jurisdiction", "-j", type=click.Choice(["auto", "cn", "us-ca"]), default="auto",
+              help="Jurisdiction for the statute checks (default: auto-detect)")
+@click.option("--contract-type", "-t",
+              type=click.Choice(["auto", "lease", "employment", "freelance", "saas_tos", "loan"]),
+              default="auto", help="Contract type hint (default: topic-based auto-selection)")
+@click.option("--lang", "-l", type=click.Choice(["en", "zh"]), default="en", help="Report language (en or zh)")
+@click.option("--json", "json_output", is_flag=True, help="Output raw JSON instead of a formatted report")
+@click.option("--output", "-o", type=click.Path(), help="Save report to .md, .html, or .json")
+@click.option("--fail-on-violation", is_flag=True,
+              help="Exit with status 1 when any statute check reports a violation")
+def check(file: str, jurisdiction: str, contract_type: str, lang: str,
+          json_output: bool, output: str | None, fail_on_violation: bool):
+    """Run deterministic statute checks without an LLM or API key.
+
+    Supports PDF, DOCX, RTF, TXT, and Markdown files.
+
+    \b
+    Examples:
+        contractguard check lease.pdf
+        contractguard check lease.pdf --jurisdiction us-ca --json
+        contractguard check labor.docx --contract-type employment --fail-on-violation
+    """
+    from contractguard.checklist import run_checklist
+    from contractguard.models import ChecklistReport
+    from contractguard.parser import extract_text
+    from contractguard.report import print_checklist_report
+
+    output_console = Console(stderr=True) if json_output else console
+    try:
+        text = extract_text(file)
+    except Exception as e:
+        output_console.print(f"[bold red]Error:[/bold red] {e}")
+        sys.exit(1)
+
+    resolved_type = "unknown" if contract_type == "auto" else contract_type
+    checks = run_checklist(text, resolved_type, lang, jurisdiction=jurisdiction)
+    report = ChecklistReport(
+        file=Path(file).name,
+        contract_type=resolved_type,
+        jurisdiction=jurisdiction,
+        statute_checks=checks,
+    )
+    if json_output:
+        print(report.to_json(indent=2))
+    else:
+        print_checklist_report(report, lang)
+    if output:
+        _write_checklist(report, output, json_output=json_output, lang=lang)
+        output_console.print(f"\n[green]✔[/green] Report saved to {output}")
+    if fail_on_violation and any(c.status.value == "violation" for c in checks):
+        sys.exit(1)
+
+
+@main.command()
 def web():
     """Launch the web UI (requires: pip install contractguard[web])."""
     try:
@@ -238,7 +293,7 @@ def _write_report(result, output: str, json_output: bool = False, lang: str = "e
     from contractguard.html import generate_html_report, write_pdf_report
     from contractguard.report import generate_markdown_report
 
-    if json_output:
+    if json_output or output.lower().endswith(".json"):
         content = result.to_json(indent=2) + "\n"
     elif output.lower().endswith((".html", ".htm")):
         content = generate_html_report(result, lang)
@@ -253,6 +308,27 @@ def _write_report(result, output: str, json_output: bool = False, lang: str = "e
                 "PDF export needs reportlab (bundled by default) or the pdf extra."
             )
         return
+    output_path.write_text(content, encoding="utf-8")
+
+
+def _write_checklist(report, output: str, json_output: bool = False, lang: str = "en") -> None:
+    from contractguard.html import generate_checklist_html
+    from contractguard.report import generate_checklist_markdown
+
+    lower = output.lower()
+    is_json = json_output or lower.endswith(".json")
+    if lower.endswith(".pdf") and not is_json:
+        raise click.ClickException(
+            "PDF export is available for full scan and compare reports, not checklist-only reports."
+        )
+    if is_json:
+        content = report.to_json(indent=2) + "\n"
+    elif lower.endswith((".html", ".htm")):
+        content = generate_checklist_html(report, lang)
+    else:
+        content = generate_checklist_markdown(report, lang)
+    output_path = Path(output)
+    output_path.parent.mkdir(parents=True, exist_ok=True)
     output_path.write_text(content, encoding="utf-8")
 
 

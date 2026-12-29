@@ -93,3 +93,13 @@ def test_scan_without_json_still_prints_report(tmp_path, monkeypatch):
     assert result.exit_code == 0, result.output
     assert result.exception is None
     assert "Non-refundable deposit" in result.output
+
+
+def test_write_report_uses_json_for_json_suffix_without_flag(tmp_path):
+    output = tmp_path / "report.json"
+
+    _write_report(_sample_result(), str(output))
+
+    data = json.loads(output.read_text(encoding="utf-8"))
+    assert data["contract_type"] == "lease"
+    assert data["red_flags"][0]["title"] == "Non-refundable deposit"

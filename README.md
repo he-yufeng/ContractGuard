@@ -121,6 +121,11 @@ contractguard compare lease-v1.pdf lease-v2.pdf
 contractguard compare lease-v1.pdf lease-v2.pdf -o diff.html
 contractguard compare lease-v1.pdf lease-v2.pdf --json
 
+# Run deterministic statute checks offline without an API key; --fail-on-violation gates CI
+contractguard check lease.pdf
+contractguard check lease.pdf --jurisdiction us-ca --json
+contractguard check lease.pdf --fail-on-violation
+
 # Force a jurisdiction for the statute checks (default is auto-detect)
 contractguard scan lease.pdf --jurisdiction us-ca
 
@@ -170,7 +175,7 @@ ContractGuard automatically detects the contract type and tailors its analysis a
 
 ![ContractGuard pipeline](docs/architecture.png)
 
-1. **Parse** — Extracts text from your document (PDF, DOCX, RTF, TXT). PDFs use `pdfplumber` to handle complex layouts. DOCX uses `python-docx`, and pending tracked changes are kept inline as `[deleted: ...]` and `[inserted: ...]` so redlined numbers and clauses reach the review model. RTF extracts visible text, skipping font/stylesheet/picture metadata and decoding Unicode and codepage escapes.
+1. **Parse**: Extracts text from your document (PDF, DOCX, RTF, TXT). PDFs use `pdfplumber` to handle complex layouts. DOCX uses `python-docx`, reads table cells in document order, and keeps pending tracked changes inline as `[deleted: ...]` and `[inserted: ...]` so redlined numbers and clauses reach the review model. Deterministic statute checks use the effective text instead: deletions are removed and insertions are accepted. RTF extracts visible text, skipping font/stylesheet/picture metadata and decoding Unicode and codepage escapes.
 
 2. **Detect** — Sends the extracted text to the LLM, which automatically identifies the contract type (lease, NDA, employment, etc.) and adjusts its analysis strategy.
 
