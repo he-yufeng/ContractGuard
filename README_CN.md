@@ -123,6 +123,10 @@ contractguard check lease.pdf
 contractguard check lease.pdf --jurisdiction us-ca --json
 contractguard check lease.pdf --fail-on-violation
 
+# 离线运行内置全长回归语料；任一条判定不一致时退出 1
+contractguard corpus
+contractguard corpus --json
+
 # 强制指定法条核查的法域（默认 auto 自动识别）
 contractguard scan lease.pdf --jurisdiction us-ca
 

@@ -4,7 +4,7 @@ build-backend = "hatchling.build"
 
 [project]
 name = "contractguardian"
-version = "0.10.0"
+version = "0.11.0"
 description = "AI-powered contract review agent — scan any contract for red flags, unfair terms, and missing protections"
 readme = "README.md"
 license = "MIT"
@@ -52,6 +52,9 @@ Issues = "https://github.com/he-yufeng/ContractGuard/issues"
 packages = ["contractguard"]
 # twine 6.2 rejects Core Metadata 2.5, so keep both artifacts on 2.4.
 core-metadata-version = "2.4"
+
+[tool.hatch.build.targets.wheel.force-include]
+"corpus" = "contractguard/corpus"
 
 [tool.hatch.build.targets.sdist]
 core-metadata-version = "2.4"

@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import json
 import sys
 from pathlib import Path
 
@@ -275,6 +276,63 @@ def check(file: str, jurisdiction: str, contract_type: str, lang: str,
         _write_checklist(report, output, json_output=json_output, lang=lang)
         output_console.print(f"\n[green]✔[/green] Report saved to {output}")
     if fail_on_violation and any(c.status.value == "violation" for c in checks):
+        sys.exit(1)
+
+
+@main.command()
+@click.option("--path", "corpus_dir", type=click.Path(exists=True, file_okay=False, path_type=Path),
+              default=None, help="Corpus directory (default: bundled corpus)")
+@click.option("--json", "json_output", is_flag=True, help="Output raw JSON instead of formatted output")
+def corpus(corpus_dir: Path | None, json_output: bool):
+    """Run the regression corpus of full-length sample contracts offline.
+
+    \b
+    Examples:
+        contractguard corpus
+        contractguard corpus --json
+        contractguard corpus --path ./corpus
+    """
+    from contractguard.corpus import CORPUS_DIR, run_corpus
+
+    root = corpus_dir or CORPUS_DIR
+    try:
+        report = run_corpus(root)
+    except (OSError, ValueError, KeyError) as e:
+        if json_output:
+            print(json.dumps({"ok": False, "error": str(e)}, indent=2))
+        else:
+            console.print(f"[bold red]Error:[/bold red] {e}")
+        sys.exit(2)
+
+    payload = {
+        "ok": report.ok,
+        "cases": report.cases,
+        "checks": report.checks,
+        "mismatches": [
+            {
+                "case": mismatch.case,
+                "rule_id": mismatch.rule_id,
+                "expected": mismatch.expected.name,
+                "actual": mismatch.actual.name,
+            }
+            for mismatch in report.mismatches
+        ],
+    }
+    if json_output:
+        print(json.dumps(payload, indent=2))
+    elif report.ok:
+        console.print(
+            f"[green]✔[/green] Corpus OK: {report.cases} cases, "
+            f"{report.checks} checks, 0 mismatches"
+        )
+    else:
+        console.print(f"[bold red]Corpus mismatches ({len(report.mismatches)}):[/bold red]")
+        for mismatch in report.mismatches:
+            console.print(
+                f"  {mismatch.case}: {mismatch.rule_id} expected "
+                f"{mismatch.expected.name}, got {mismatch.actual.name}"
+            )
+    if not report.ok:
         sys.exit(1)
 
 

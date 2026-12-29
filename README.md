@@ -126,6 +126,10 @@ contractguard check lease.pdf
 contractguard check lease.pdf --jurisdiction us-ca --json
 contractguard check lease.pdf --fail-on-violation
 
+# Run the bundled full-length regression corpus offline; exits 1 on any verdict mismatch
+contractguard corpus
+contractguard corpus --json
+
 # Force a jurisdiction for the statute checks (default is auto-detect)
 contractguard scan lease.pdf --jurisdiction us-ca
 

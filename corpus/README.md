@@ -16,8 +16,10 @@ Layout: each case is a pair
 Run it:
 
 ```bash
+contractguard corpus                 # human-readable summary, exit 1 on mismatch
+contractguard corpus --json          # machine-readable report
+contractguard corpus --path ./corpus # run another corpus directory
 pytest tests/test_corpus.py          # the gate (blocking)
-python -c "from contractguard.corpus import run_corpus; print(run_corpus().ok)"
 ```
 
 The starter cases are synthetic, written against the audited statute lines
