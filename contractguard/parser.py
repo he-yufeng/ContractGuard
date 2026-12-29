@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import re
 from pathlib import Path
 
 # Below this many characters of embedded text across the whole PDF we treat the
@@ -334,6 +335,18 @@ _W_DELETED = {f"{_W_NS}del", f"{_W_NS}moveFrom"}
 _W_INSERTED = {f"{_W_NS}ins", f"{_W_NS}moveTo"}
 _W_TEXT = {f"{_W_NS}t", f"{_W_NS}delText"}
 _W_BREAKS = {f"{_W_NS}br", f"{_W_NS}cr"}
+_DELETED_MARKER_RE = re.compile(r"\[deleted: (?:(?!\]).)*\]")
+_INSERTED_MARKER_RE = re.compile(r"\[inserted: ((?:(?!\]).)*)\]")
+
+
+def rule_text(text: str) -> str:
+    """Return the effective text for deterministic rules.
+
+    Tracked deletions are removed and insertions are unwrapped; the raw
+    extractor keeps both markers for the LLM review.
+    """
+    without_deleted = _DELETED_MARKER_RE.sub("", text)
+    return _INSERTED_MARKER_RE.sub(r"\1", without_deleted)
 
 
 def _docx_paragraph_text(paragraph) -> str:
@@ -385,17 +398,47 @@ def _docx_paragraph_text(paragraph) -> str:
     return "".join(rendered)
 
 
+def _docx_table_lines(table) -> list[str]:
+    """Render a DOCX table row by row, preserving nested tables and merged cells."""
+    lines: list[str] = []
+    for row in table.rows:
+        cells: list[str] = []
+        seen: set[int] = set()
+        for cell in row.cells:
+            if id(cell._tc) in seen:
+                continue
+            seen.add(id(cell._tc))
+            parts: list[str] = []
+            for paragraph in cell.paragraphs:
+                text = _docx_paragraph_text(paragraph)
+                if text.strip():
+                    parts.append(text)
+            for nested in cell.tables:
+                parts.extend(_docx_table_lines(nested))
+            if parts:
+                cells.append(" ".join(parts))
+        if cells:
+            lines.append(" | ".join(cells))
+    return lines
+
+
 def _extract_docx(path: Path) -> str:
-    """Extract text from a DOCX file."""
+    """Extract text from a DOCX file in document order, including tables."""
     try:
         from docx import Document
+        from docx.oxml.ns import qn
+        from docx.table import Table
+        from docx.text.paragraph import Paragraph
     except ImportError:
         raise ImportError("python-docx is required for DOCX files: pip install python-docx")
 
     doc = Document(str(path))
-    paragraphs = []
-    for paragraph in doc.paragraphs:
-        text = _docx_paragraph_text(paragraph)
-        if text.strip():
-            paragraphs.append(text)
+    paragraphs: list[str] = []
+    for child in doc.element.body.iterchildren():
+        if child.tag == qn("w:p"):
+            text = _docx_paragraph_text(Paragraph(child, doc))
+            if text.strip():
+                paragraphs.append(text)
+        elif child.tag == qn("w:tbl"):
+            paragraphs.extend(_docx_table_lines(Table(child, doc)))
     return "\n\n".join(paragraphs)

@@ -12,7 +12,14 @@ from rich.text import Text
 from contractguard.batch import BatchItem, summarize_batch
 from contractguard.compare import ContractComparison
 from contractguard.disclaimers import DISCLAIMER, SCOPE_NOTE
-from contractguard.models import AnalysisResult, Issue, Protection, Severity, StatuteCheck
+from contractguard.models import (
+    AnalysisResult,
+    ChecklistReport,
+    Issue,
+    Protection,
+    Severity,
+    StatuteCheck,
+)
 from contractguard.references import reference_for
 
 console = Console()
@@ -59,7 +66,7 @@ def print_report(result: AnalysisResult, lang: str = "en") -> None:
 
     # Deterministic statute checks
     if result.statute_checks:
-        _print_statute_checks(result.statute_checks)
+        print_statute_checks(result.statute_checks)
         console.print()
 
     # Good clauses
@@ -145,7 +152,7 @@ def _print_missing(missing: list[str]) -> None:
         console.print(f"  [dark_orange]\u2717[/dark_orange] {item}")
 
 
-def _print_statute_checks(checks: list[StatuteCheck]) -> None:
+def print_statute_checks(checks: list[StatuteCheck]) -> None:
     """Print deterministic statute-rule verdicts."""
     violations = sum(1 for c in checks if c.status.value == "violation")
     console.print(
@@ -163,6 +170,50 @@ def _print_statute_checks(checks: list[StatuteCheck]) -> None:
         console.print(f"     {check.detail}")
         if check.quote and check.status.value == "violation":
             console.print(f'     [italic]"{check.quote}"[/italic]')
+
+
+def print_checklist_report(report: ChecklistReport, lang: str = "en") -> None:
+    """Print an offline statute-check report without a fairness score."""
+    console.print()
+    console.print(f"[bold cyan]ContractGuard Statute Checks[/bold cyan] · {report.file}")
+    console.print(f"[dim]{report.contract_type} · {report.jurisdiction}[/dim]")
+    if report.statute_checks:
+        print_statute_checks(report.statute_checks)
+    else:
+        console.print("\n[dim]No applicable statute rules ran.[/dim]")
+    console.print(f"\n[dim]{DISCLAIMER['zh' if lang == 'zh' else 'en']}[/dim]")
+
+
+def _statute_markdown_lines(checks: list[StatuteCheck], lang: str = "en") -> list[str]:
+    lines = ["", "## Statute Checks", ""]
+    if not checks:
+        lines.append("未运行适用的法条规则。" if lang == "zh" else "No applicable statute rules ran.")
+        return lines
+    for check in checks:
+        icon = {"violation": "x", "ok": "v", "unknown": "?"}[check.status.value]
+        ref = reference_for(check.rule_id)
+        basis = f"[{check.basis}]({ref})" if ref else check.basis
+        lines.append(f"- [{icon}] **{check.title}** ({basis})")
+        lines.append(f"  {check.detail}")
+        if check.quote and check.status.value == "violation":
+            lines.append(f"  > {check.quote}")
+    return lines
+
+
+def generate_checklist_markdown(report: ChecklistReport, lang: str = "en") -> str:
+    """Generate a markdown checklist-only report with disclaimer and scope."""
+    zh = lang == "zh"
+    lines = [
+        "# ContractGuard 法条核查报告" if zh else "# ContractGuard Statute Check Report",
+        "",
+        f"**{'文件：' if zh else 'File:'}** {report.file}",
+        f"**{'合同类型：' if zh else 'Contract Type:'}** {report.contract_type.replace('_', ' ').title()}",
+        f"**{'法域：' if zh else 'Jurisdiction:'}** {report.jurisdiction}",
+    ]
+    lines.extend(_statute_markdown_lines(report.statute_checks, lang))
+    lang_key = "zh" if zh else "en"
+    lines.extend(["", "---", "", DISCLAIMER[lang_key], "", SCOPE_NOTE[lang_key]])
+    return "\n".join(lines)
 
 
 def _print_score(result: AnalysisResult) -> None:
@@ -252,15 +303,7 @@ def generate_markdown_report(result: AnalysisResult, lang: str = "en") -> str:
                 lines.extend([f"**{_redline_label(lang)}** {issue.redline}", ""])
 
     if result.statute_checks:
-        lines.extend(["", "## Statute Checks", ""])
-        for check in result.statute_checks:
-            icon = {"violation": "x", "ok": "v", "unknown": "?"}[check.status.value]
-            ref = reference_for(check.rule_id)
-            basis = f"[{check.basis}]({ref})" if ref else check.basis
-            lines.append(f"- [{icon}] **{check.title}** ({basis})")
-            lines.append(f"  {check.detail}")
-            if check.quote and check.status.value == "violation":
-                lines.append(f"  > {check.quote}")
+        lines.extend(_statute_markdown_lines(result.statute_checks, lang))
 
     if result.good_clauses:
         lines.extend(["", "## Protections Found", ""])

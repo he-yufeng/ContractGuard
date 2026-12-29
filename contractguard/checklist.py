@@ -28,6 +28,7 @@ import re
 
 from contractguard import us_ca
 from contractguard.models import StatuteCheck, StatuteStatus
+from contractguard.parser import rule_text
 
 _CN_NUM = {
     "零": 0,
@@ -1253,10 +1254,11 @@ def detect_jurisdiction(text: str) -> str:
     and a California governing-law clause or premises address pins us-ca.
     Anything else stays unknown rather than getting guessed at.
     """
-    if re.search(r"[\u4e00-\u9fff]", text):
+    effective = rule_text(text)
+    if re.search(r"[\u4e00-\u9fff]", effective):
         return "cn"
     for pattern in _CA_ANCHORS:
-        if re.search(pattern, text, re.IGNORECASE):
+        if re.search(pattern, effective, re.IGNORECASE):
             return "us-ca"
     return "unknown"
 
@@ -1290,39 +1292,40 @@ def run_checklist(
     and the uncertainty is reported as its own unknown check instead of
     silently picking a legal system.
     """
-    resolved = detect_jurisdiction(contract_text) if jurisdiction == "auto" else jurisdiction
+    effective_text = rule_text(contract_text)
+    resolved = detect_jurisdiction(effective_text) if jurisdiction == "auto" else jurisdiction
     if resolved not in ("cn", "us-ca"):
         resolved = "unknown"
-    text_l = contract_text.lower()
+    text_l = effective_text.lower()
     employment = contract_type == "employment" or (
-        contract_type == "unknown" and any(h in text_l or h in contract_text for h in _EMPLOYMENT_HINTS)
+        contract_type == "unknown" and any(h in text_l or h in effective_text for h in _EMPLOYMENT_HINTS)
     )
     lease = contract_type == "lease" or (
-        contract_type == "unknown" and any(h in text_l or h in contract_text for h in _LEASE_HINTS)
+        contract_type == "unknown" and any(h in text_l or h in effective_text for h in _LEASE_HINTS)
     )
     loan = contract_type == "loan" or (
-        contract_type == "unknown" and any(h in text_l or h in contract_text for h in _LOAN_HINTS)
+        contract_type == "unknown" and any(h in text_l or h in effective_text for h in _LOAN_HINTS)
     )
     freelance = contract_type == "freelance" or (
-        contract_type == "unknown" and any(h in text_l or h in contract_text for h in _FREELANCE_HINTS)
+        contract_type == "unknown" and any(h in text_l or h in effective_text for h in _FREELANCE_HINTS)
     )
     saas = contract_type in ("saas_tos", "saas") or (
-        contract_type == "unknown" and any(h in text_l or h in contract_text for h in _SAAS_HINTS)
+        contract_type == "unknown" and any(h in text_l or h in effective_text for h in _SAAS_HINTS)
     )
     checks: list[StatuteCheck] = []
     if resolved in ("cn", "unknown"):
         if employment:
-            checks.extend(rule(contract_text, lang) for rule in _EMPLOYMENT_RULES)
+            checks.extend(rule(effective_text, lang) for rule in _EMPLOYMENT_RULES)
         if lease:
-            checks.extend(rule(contract_text, lang) for rule in _LEASE_RULES)
+            checks.extend(rule(effective_text, lang) for rule in _LEASE_RULES)
         if loan:
-            checks.extend(rule(contract_text, lang) for rule in _LOAN_RULES)
+            checks.extend(rule(effective_text, lang) for rule in _LOAN_RULES)
         if freelance:
-            checks.extend(rule(contract_text, lang) for rule in _FREELANCE_RULES)
+            checks.extend(rule(effective_text, lang) for rule in _FREELANCE_RULES)
         if saas:
-            checks.extend(rule(contract_text, lang) for rule in _SAAS_RULES)
+            checks.extend(rule(effective_text, lang) for rule in _SAAS_RULES)
     elif lease:
-        checks.extend(rule(contract_text, lang) for rule in _CA_LEASE_RULES)
+        checks.extend(rule(effective_text, lang) for rule in _CA_LEASE_RULES)
     if jurisdiction == "auto" and resolved == "unknown":
         checks.append(_jurisdiction_unknown_check())
     return checks
