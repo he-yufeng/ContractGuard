@@ -168,13 +168,6 @@ def test_directory_check_output_dir_mirrors_relative_paths_and_rejects_output(tm
     assert "Security deposit cap" in bad_report.read_text(encoding="utf-8")
     assert "Security deposit cap" in nested_safe_report.read_text(encoding="utf-8")
 
-    rejected = runner.invoke(
-        check,
-        [str(contracts), "--output", str(tmp_path / "report.md")],
-    )
-    assert rejected.exit_code == 2
-    assert "use --output-dir with a directory" in rejected.output
-
     single_rejected = runner.invoke(
         check,
         [str(contracts / "safe.txt"), "--output-dir", str(out_dir)],
@@ -260,3 +253,115 @@ def test_single_file_json_shape_is_unchanged(tmp_path):
     assert payload["contract_type"] == "lease"
     assert payload["jurisdiction"] == "us-ca"
     assert set(payload) == {"file", "contract_type", "jurisdiction", "statute_checks"}
+
+
+def test_directory_check_output_writes_combined_reports(tmp_path):
+    contracts = tmp_path / "contracts"
+    _write(contracts / "safe.txt", CA_LEASE_SAFE)
+    _write(contracts / "nested" / "bad.txt", CA_LEASE_BAD)
+    runner = CliRunner()
+
+    md = tmp_path / "reports" / "summary.md"
+    result = runner.invoke(
+        check,
+        [str(contracts), "--contract-type", "lease", "--jurisdiction", "us-ca",
+         "--output", str(md)],
+    )
+    assert result.exit_code == 0, result.output
+    text = md.read_text(encoding="utf-8")
+    assert "# ContractGuard Directory Statute Check Report" in text
+    assert "## Summary" in text
+    assert "## safe.txt" in text and "## nested/bad.txt" in text
+    assert "Security deposit cap" in text
+    assert "not legal advice" in text.lower()
+    assert "Report saved to" in result.output
+
+    page_path = tmp_path / "reports" / "summary.html"
+    result = runner.invoke(
+        check,
+        [str(contracts), "--contract-type", "lease", "--jurisdiction", "us-ca",
+         "--output", str(page_path)],
+    )
+    assert result.exit_code == 0, result.output
+    page = page_path.read_text(encoding="utf-8")
+    assert "<!DOCTYPE html>" in page
+    assert "ContractGuard Directory Statute Check Report" in page
+    assert "nested/bad.txt" in page
+    assert "Security deposit cap" in page
+    assert "<script" not in page.lower()
+    assert "not legal advice" in page.lower()
+
+    out_json = tmp_path / "reports" / "summary.json"
+    result = runner.invoke(
+        check,
+        [str(contracts), "--contract-type", "lease", "--jurisdiction", "us-ca",
+         "--output", str(out_json)],
+    )
+    assert result.exit_code == 0, result.output
+    payload = json.loads(out_json.read_text(encoding="utf-8"))
+    assert payload["summary"]["processed"] == 2
+    assert payload["summary"]["files_with_violations"] == 1
+    assert [item["file"] for item in payload["results"]] == ["nested/bad.txt", "safe.txt"]
+
+
+def test_directory_check_output_rejects_unsafe_targets_and_pdf(tmp_path):
+    contracts = tmp_path / "contracts"
+    _write(contracts / "safe.txt", CA_LEASE_SAFE)
+    runner = CliRunner()
+
+    inside = contracts / "summary.md"
+    result = runner.invoke(check, [str(contracts), "--output", str(inside)])
+    assert result.exit_code == 2
+    assert "--output must be outside the input directory" in result.output
+    assert not inside.exists()
+
+    both = runner.invoke(
+        check,
+        [str(contracts), "--output", str(tmp_path / "a.md"),
+         "--output-dir", str(tmp_path / "out")],
+    )
+    assert both.exit_code == 2
+    assert "use either --output or --output-dir" in both.output
+
+    pdf = runner.invoke(check, [str(contracts), "--output", str(tmp_path / "report.pdf")])
+    assert pdf.exit_code == 1
+    assert "not directory checklist reports" in pdf.output
+    assert not (tmp_path / "report.pdf").exists()
+
+
+def test_directory_check_output_escapes_errors_in_combined_reports(tmp_path, monkeypatch):
+    contracts = tmp_path / "contracts"
+    _write(contracts / "good.txt", CA_LEASE_SAFE)
+    _write(contracts / "evil<script>.txt", "x")
+
+    def fake_extract(path):
+        if path.name.startswith("evil"):
+            raise ValueError("<script>boom</script>")
+        return CA_LEASE_SAFE
+
+    monkeypatch.setattr(directory_check, "extract_text", fake_extract)
+    runner = CliRunner()
+
+    page_path = tmp_path / "summary.html"
+    result = runner.invoke(
+        check,
+        [str(contracts), "--contract-type", "lease", "--jurisdiction", "us-ca",
+         "--output", str(page_path)],
+    )
+    assert result.exit_code == 1
+    page = page_path.read_text(encoding="utf-8")
+    assert "evil&lt;script&gt;.txt" in page
+    assert "&lt;script&gt;boom&lt;/script&gt;" in page
+    assert "<script>boom" not in page
+
+    md = tmp_path / "summary.md"
+    result = runner.invoke(
+        check,
+        [str(contracts), "--contract-type", "lease", "--jurisdiction", "us-ca",
+         "--output", str(md)],
+    )
+    assert result.exit_code == 1
+    text = md.read_text(encoding="utf-8")
+    assert "## Errors" in text
+    assert "evil<script>.txt" in text
+    assert "<script>boom</script>" in text

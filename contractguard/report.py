@@ -280,6 +280,53 @@ def generate_checklist_markdown(report: ChecklistReport, lang: str = "en") -> st
     return "\n".join(lines)
 
 
+def generate_directory_checklist_markdown(
+    report: DirectoryCheckReport, lang: str = "en"
+) -> str:
+    """Generate one combined markdown report for a directory check."""
+    zh = lang == "zh"
+    summary = report.summary()
+    lines = [
+        "# ContractGuard 目录法条核查报告" if zh else "# ContractGuard Directory Statute Check Report",
+        "",
+        f"**{'目录：' if zh else 'Directory:'}** {report.root}",
+        f"**{'合同类型：' if zh else 'Contract Type:'}** {report.contract_type.replace('_', ' ').title()}",
+        f"**{'法域：' if zh else 'Jurisdiction:'}** {report.jurisdiction}",
+        "",
+        "## 汇总" if zh else "## Summary",
+        "",
+    ]
+    if zh:
+        lines.append(
+            f"- 文件：{summary['files']}（已处理 {summary['processed']}，错误 {summary['errors']}）"
+        )
+        lines.append(
+            f"- 检查：{summary['checks']}（违规 {summary['violations']}，合规 {summary['ok']}，"
+            f"待定 {summary['unknown']}）"
+        )
+        lines.append(f"- 存在违规的文件：{summary['files_with_violations']}")
+    else:
+        lines.append(
+            f"- Files: {summary['files']} ({summary['processed']} processed, "
+            f"{summary['errors']} error(s))"
+        )
+        lines.append(
+            f"- Checks: {summary['checks']} ({summary['violations']} violation(s), "
+            f"{summary['ok']} ok, {summary['unknown']} unknown)"
+        )
+        lines.append(f"- Files with violations: {summary['files_with_violations']}")
+    for item in report.results:
+        lines.extend(["", f"## {item.file}"])
+        lines.extend(_statute_markdown_lines(item.statute_checks, lang)[3:])
+    if report.errors:
+        lines.extend(["", "## 错误" if zh else "## Errors", ""])
+        for error in report.errors:
+            lines.append(f"- `{error['file']}`: {error['error']}")
+    lang_key = "zh" if zh else "en"
+    lines.extend(["", "---", "", DISCLAIMER[lang_key], "", SCOPE_NOTE[lang_key]])
+    return "\n".join(lines)
+
+
 def _print_score(result: AnalysisResult) -> None:
     """Print the fairness score."""
     grade_color = GRADE_COLORS.get(result.fairness_grade, "white")
