@@ -332,7 +332,7 @@ def test_directory_check_output_rejects_unsafe_targets_and_pdf(tmp_path):
 def test_directory_check_output_escapes_errors_in_combined_reports(tmp_path, monkeypatch):
     contracts = tmp_path / "contracts"
     _write(contracts / "good.txt", CA_LEASE_SAFE)
-    _write(contracts / "evil<script>.txt", "x")
+    _write(contracts / "evil&co.txt", "x")
 
     def fake_extract(path):
         if path.name.startswith("evil"):
@@ -350,7 +350,7 @@ def test_directory_check_output_escapes_errors_in_combined_reports(tmp_path, mon
     )
     assert result.exit_code == 1
     page = page_path.read_text(encoding="utf-8")
-    assert "evil&lt;script&gt;.txt" in page
+    assert "evil&amp;co.txt" in page
     assert "&lt;script&gt;boom&lt;/script&gt;" in page
     assert "<script>boom" not in page
 
@@ -363,5 +363,5 @@ def test_directory_check_output_escapes_errors_in_combined_reports(tmp_path, mon
     assert result.exit_code == 1
     text = md.read_text(encoding="utf-8")
     assert "## Errors" in text
-    assert "evil<script>.txt" in text
+    assert "evil&co.txt" in text
     assert "<script>boom</script>" in text
