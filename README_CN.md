@@ -121,6 +121,7 @@ contractguard compare lease-v1.pdf lease-v2.pdf --json
 # 不配置 API Key 也能跑确定性法条核查；--fail-on-violation 可用于 CI 门禁
 contractguard check lease.pdf
 contractguard check lease.pdf --jurisdiction us-ca --json
+contractguard check lease.pdf --output report.pdf
 contractguard check lease.pdf --fail-on-violation
 contractguard check ./contracts --json --fail-on-violation
 contractguard check ./contracts --output report.html
@@ -228,7 +229,7 @@ ContractGuard 使用 OpenAI 兼容 API 格式，几乎支持所有 LLM 服务商
 
 ## 路线图
 
-**已完成**：批量扫描（一次分析多份合同）、合同对比（diff 两个版本并逐条标出变化）、逐条协商意见稿（每个风险点可附带建议替换措辞，能直接粘进协商邮件）、法域感知的确定性法条核查（中国劳动法与《民法典》，外加美国加州住宅租赁规则，目前覆盖一个州）、Gradio Web 界面（`contractguard web`，LLM 分析和确定性法条核查面板同屏展示）。报告可导出排版干净的 PDF（含法条引用、官方链接和风险等级）：`--output report.pdf` 或 Web 端下载按钮；装了 weasyprint 系统库就走高保真渲染，没装也有内置纯 Python 渲染器兜底，任何机器都能导出。扫描件/图片型 PDF 走 OCR 识别（`pip install "contractguardian[ocr]"`，另需 Tesseract 引擎：macOS 用 `brew install tesseract tesseract-lang`，Debian/Ubuntu 用 `apt install tesseract-ocr tesseract-ocr-chi-sim`；装了中文语言包就中英都读）。`templates/` 目录提供预制合同模板（借款合同、保密协议、承揽合同、SaaS 服务条款），每个都带使用说明和避坑清单，清单上的坑正是扫描器会查的那些。发版回归语料集（`corpus/`，由 `tests/test_corpus.py` 把门）在全长样本合同上钉死法条核查判定，规则和解析器改动不再能悄悄改变真实结果。`contractguard check` 也支持传入目录，递归离线核查所有受支持合同，单文件解析失败不会中断其余文件，并输出汇总或按相对路径生成每份 Markdown 报告；`--output` 可为整个目录写一份合并的 Markdown、HTML 或 JSON 报告。
+**已完成**：批量扫描（一次分析多份合同）、合同对比（diff 两个版本并逐条标出变化）、逐条协商意见稿（每个风险点可附带建议替换措辞，能直接粘进协商邮件）、法域感知的确定性法条核查（中国劳动法与《民法典》，外加美国加州住宅租赁规则，目前覆盖一个州）、Gradio Web 界面（`contractguard web`，LLM 分析和确定性法条核查面板同屏展示）。报告可导出排版干净的 PDF（含法条引用、官方链接和风险等级）：`--output report.pdf` 或 Web 端下载按钮；装了 weasyprint 系统库就走高保真渲染，没装也有内置纯 Python 渲染器兜底，任何机器都能导出。扫描件/图片型 PDF 走 OCR 识别（`pip install "contractguardian[ocr]"`，另需 Tesseract 引擎：macOS 用 `brew install tesseract tesseract-lang`，Debian/Ubuntu 用 `apt install tesseract-ocr tesseract-ocr-chi-sim`；装了中文语言包就中英都读）。`templates/` 目录提供预制合同模板（借款合同、保密协议、承揽合同、SaaS 服务条款），每个都带使用说明和避坑清单，清单上的坑正是扫描器会查的那些。发版回归语料集（`corpus/`，由 `tests/test_corpus.py` 把门）在全长样本合同上钉死法条核查判定，规则和解析器改动不再能悄悄改变真实结果。`contractguard check` 也支持传入目录，递归离线核查所有受支持合同，单文件解析失败不会中断其余文件，并输出汇总或按相对路径生成每份 Markdown 报告；`--output` 可为整个目录写一份合并的 Markdown、HTML、JSON 或 PDF 报告，单文件核查同样支持 PDF 导出。
 
 **下一步**：继续为高风险条款族补充确定性规则、匹配模板和发布语料，每一条规则的阈值与法条适用边界都由审计用例钉住；SaaS 规则族现已覆盖自动续费、单方变更、责任限制与配套模板。
 

@@ -234,7 +234,7 @@ def compare(before: str, after: str, model: str | None, api_key: str | None,
 @click.option("--lang", "-l", type=click.Choice(["en", "zh"]), default="en", help="Report language (en or zh)")
 @click.option("--json", "json_output", is_flag=True, help="Output raw JSON instead of a formatted report")
 @click.option("--output", "-o", type=click.Path(),
-              help="Save report to .md, .html, or .json (single file; combined report for a directory)")
+              help="Save report to .md, .html, .json, or .pdf (single file; combined report for a directory)")
 @click.option("--output-dir", type=click.Path(file_okay=False, path_type=Path),
               help="Save one Markdown report per file (directory input)")
 @click.option("--fail-on-violation", is_flag=True,
@@ -251,6 +251,7 @@ def check(path: Path, jurisdiction: str, contract_type: str, lang: str,
     Examples:
         contractguard check lease.pdf
         contractguard check lease.pdf --jurisdiction us-ca --json
+        contractguard check lease.pdf --output report.pdf
         contractguard check labor.docx --contract-type employment --fail-on-violation
         contractguard check ./contracts --json --fail-on-violation
         contractguard check ./contracts --output report.html
@@ -275,11 +276,6 @@ def check(path: Path, jurisdiction: str, contract_type: str, lang: str,
                 raise click.UsageError("--output must be outside the input directory")
             if out_resolved.exists() and out_resolved.is_dir():
                 raise click.UsageError("--output must be a file path")
-            if output.lower().endswith(".pdf"):
-                raise click.ClickException(
-                    "PDF export is available for full scan and compare reports, "
-                    "not directory checklist reports."
-                )
         if output_dir:
             out_resolved = output_dir.resolve()
             if (
@@ -426,15 +422,11 @@ def _write_report(result, output: str, json_output: bool = False, lang: str = "e
 
 
 def _write_checklist(report, output: str, json_output: bool = False, lang: str = "en") -> None:
-    from contractguard.html import generate_checklist_html
+    from contractguard.html import generate_checklist_html, write_checklist_pdf
     from contractguard.report import generate_checklist_markdown
 
     lower = output.lower()
     is_json = json_output or lower.endswith(".json")
-    if lower.endswith(".pdf") and not is_json:
-        raise click.ClickException(
-            "PDF export is available for full scan and compare reports, not checklist-only reports."
-        )
     if is_json:
         content = report.to_json(indent=2) + "\n"
     elif lower.endswith((".html", ".htm")):
@@ -443,22 +435,23 @@ def _write_checklist(report, output: str, json_output: bool = False, lang: str =
         content = generate_checklist_markdown(report, lang)
     output_path = Path(output)
     output_path.parent.mkdir(parents=True, exist_ok=True)
+    if lower.endswith(".pdf") and not is_json:
+        if write_checklist_pdf(report, lang, str(output_path)) is None:
+            raise click.ClickException(
+                "PDF export needs reportlab (bundled by default) or the pdf extra."
+            )
+        return
     output_path.write_text(content, encoding="utf-8")
 
 
 def _write_directory_checklist(
     report, output: str, json_output: bool = False, lang: str = "en"
 ) -> None:
-    from contractguard.html import generate_directory_checklist_html
+    from contractguard.html import generate_directory_checklist_html, write_directory_checklist_pdf
     from contractguard.report import generate_directory_checklist_markdown
 
     lower = output.lower()
     is_json = json_output or lower.endswith(".json")
-    if lower.endswith(".pdf") and not is_json:
-        raise click.ClickException(
-            "PDF export is available for full scan and compare reports, "
-            "not directory checklist reports."
-        )
     if is_json:
         content = report.to_json(indent=2) + "\n"
     elif lower.endswith((".html", ".htm")):
@@ -467,6 +460,12 @@ def _write_directory_checklist(
         content = generate_directory_checklist_markdown(report, lang)
     output_path = Path(output)
     output_path.parent.mkdir(parents=True, exist_ok=True)
+    if lower.endswith(".pdf") and not is_json:
+        if write_directory_checklist_pdf(report, lang, str(output_path)) is None:
+            raise click.ClickException(
+                "PDF export needs reportlab (bundled by default) or the pdf extra."
+            )
+        return
     output_path.write_text(content, encoding="utf-8")
 
 

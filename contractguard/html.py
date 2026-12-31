@@ -381,6 +381,52 @@ def write_pdf_report(result: AnalysisResult, lang: str = "en", path: str | None 
     return render_pdf_report(result, lang, path)
 
 
+def write_checklist_pdf(report: ChecklistReport, lang: str = "en", path: str | None = None) -> str | None:
+    """PDF variant of a single-file statute-check report."""
+    try:
+        from weasyprint import HTML
+    except ImportError:
+        HTML = None
+    if path is None:
+        import os
+        import tempfile
+
+        fd, path = tempfile.mkstemp(prefix="contractguard-check-", suffix=".pdf")
+        os.close(fd)
+    if HTML is not None:
+        HTML(string=generate_checklist_html(report, lang)).write_pdf(path)
+        return path
+    try:
+        from contractguard.pdf import render_checklist_pdf
+    except ImportError:
+        return None
+    return render_checklist_pdf(report, lang, path)
+
+
+def write_directory_checklist_pdf(
+    report: DirectoryCheckReport, lang: str = "en", path: str | None = None
+) -> str | None:
+    """PDF variant of a combined directory statute-check report."""
+    try:
+        from weasyprint import HTML
+    except ImportError:
+        HTML = None
+    if path is None:
+        import os
+        import tempfile
+
+        fd, path = tempfile.mkstemp(prefix="contractguard-dir-check-", suffix=".pdf")
+        os.close(fd)
+    if HTML is not None:
+        HTML(string=generate_directory_checklist_html(report, lang)).write_pdf(path)
+        return path
+    try:
+        from contractguard.pdf import render_directory_checklist_pdf
+    except ImportError:
+        return None
+    return render_directory_checklist_pdf(report, lang, path)
+
+
 def write_comparison_pdf(
     comparison: ContractComparison, lang: str = "en", path: str | None = None
 ) -> str | None:

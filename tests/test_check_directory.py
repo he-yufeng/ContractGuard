@@ -304,7 +304,7 @@ def test_directory_check_output_writes_combined_reports(tmp_path):
     assert [item["file"] for item in payload["results"]] == ["nested/bad.txt", "safe.txt"]
 
 
-def test_directory_check_output_rejects_unsafe_targets_and_pdf(tmp_path):
+def test_directory_check_output_rejects_unsafe_targets(tmp_path):
     contracts = tmp_path / "contracts"
     _write(contracts / "safe.txt", CA_LEASE_SAFE)
     runner = CliRunner()
@@ -323,10 +323,31 @@ def test_directory_check_output_rejects_unsafe_targets_and_pdf(tmp_path):
     assert both.exit_code == 2
     assert "use either --output or --output-dir" in both.output
 
-    pdf = runner.invoke(check, [str(contracts), "--output", str(tmp_path / "report.pdf")])
-    assert pdf.exit_code == 1
-    assert "not directory checklist reports" in pdf.output
-    assert not (tmp_path / "report.pdf").exists()
+
+def test_directory_check_output_writes_combined_pdf(tmp_path):
+    contracts = tmp_path / "contracts"
+    _write(contracts / "safe.txt", CA_LEASE_SAFE)
+    _write(contracts / "nested" / "bad.txt", CA_LEASE_BAD)
+    pdf = tmp_path / "reports" / "summary.pdf"
+
+    result = CliRunner().invoke(
+        check,
+        [str(contracts), "--contract-type", "lease", "--jurisdiction", "us-ca",
+         "--output", str(pdf)],
+    )
+
+    assert result.exit_code == 0, result.output
+    assert pdf.read_bytes()[:5] == b"%PDF-"
+    import pdfplumber
+
+    with pdfplumber.open(str(pdf)) as doc:
+        text = "\n".join(page.extract_text() or "" for page in doc.pages)
+    assert "ContractGuard Directory Statute Check Report" in text
+    assert "Files: 2 (2 processed, 0 error(s))" in text
+    assert "nested/bad.txt" in text
+    assert "Security deposit cap" in text
+    assert "VIOLATION" in text
+    assert "not legal advice" in text.lower()
 
 
 def test_directory_check_output_escapes_errors_in_combined_reports(tmp_path, monkeypatch):
