@@ -96,6 +96,20 @@ def test_check_exports_markdown_html_and_json(tmp_path):
     assert payload["file"] == "lease.txt"
     assert payload["statute_checks"]
 
+    pdf = tmp_path / "out" / "check.pdf"
+    result = runner.invoke(check, [str(contract), "-o", str(pdf)])
+    assert result.exit_code == 0, result.output
+    assert pdf.read_bytes()[:5] == b"%PDF-"
+    import pdfplumber
+
+    with pdfplumber.open(str(pdf)) as doc:
+        text = "\n".join(page.extract_text() or "" for page in doc.pages)
+    assert "ContractGuard Statute Check Report" in text
+    assert "lease.txt" in text
+    assert "Security deposit cap" in text
+    assert "VIOLATION" in text
+    assert "not legal advice" in text.lower()
+
 
 def test_check_terminal_output_reports_counts_and_file(tmp_path):
     contract = tmp_path / "lease.txt"
