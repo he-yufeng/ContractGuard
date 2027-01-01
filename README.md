@@ -126,6 +126,7 @@ contractguard check lease.pdf
 contractguard check lease.pdf --jurisdiction us-ca --json
 contractguard check lease.pdf --output report.pdf
 contractguard check lease.pdf --fail-on-violation
+contractguard check lease.pdf --rule us_ca_security_deposit_cap --fail-on-violation
 contractguard check ./contracts --json --fail-on-violation
 contractguard check ./contracts --output report.html
 contractguard check ./contracts --output-dir reports/

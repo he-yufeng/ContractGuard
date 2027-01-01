@@ -237,10 +237,13 @@ def compare(before: str, after: str, model: str | None, api_key: str | None,
               help="Save report to .md, .html, .json, or .pdf (single file; combined report for a directory)")
 @click.option("--output-dir", type=click.Path(file_okay=False, path_type=Path),
               help="Save one Markdown report per file (directory input)")
+@click.option("--rule", "rules", multiple=True, metavar="RULE_ID",
+              help="Only run the named statute rule (repeatable)")
 @click.option("--fail-on-violation", is_flag=True,
               help="Exit with status 1 when any statute check reports a violation")
 def check(path: Path, jurisdiction: str, contract_type: str, lang: str,
-          json_output: bool, output: str | None, output_dir: Path | None, fail_on_violation: bool):
+          json_output: bool, output: str | None, output_dir: Path | None,
+          rules: tuple[str, ...], fail_on_violation: bool):
     """Run deterministic statute checks without an LLM or API key.
 
     Accepts one file or a directory (searched recursively for PDF, DOCX, RTF,
@@ -256,8 +259,9 @@ def check(path: Path, jurisdiction: str, contract_type: str, lang: str,
         contractguard check ./contracts --json --fail-on-violation
         contractguard check ./contracts --output report.html
         contractguard check ./contracts --output-dir reports/
+        contractguard check lease.pdf --rule us_ca_security_deposit_cap --fail-on-violation
     """
-    from contractguard.checklist import run_checklist
+    from contractguard.checklist import known_rule_ids, run_checklist
     from contractguard.directory_check import check_directory
     from contractguard.models import ChecklistReport
     from contractguard.parser import extract_text
@@ -265,6 +269,14 @@ def check(path: Path, jurisdiction: str, contract_type: str, lang: str,
 
     output_console = Console(stderr=True) if json_output else console
     resolved_type = "unknown" if contract_type == "auto" else contract_type
+    requested_rules = frozenset(rules) if rules else None
+    if requested_rules:
+        unknown = sorted(requested_rules - set(known_rule_ids()))
+        if unknown:
+            raise click.UsageError(
+                f"unknown rule ID(s): {', '.join(unknown)}; "
+                f"available: {', '.join(sorted(known_rule_ids()))}"
+            )
 
     if path.is_dir():
         if output and output_dir:
@@ -284,7 +296,14 @@ def check(path: Path, jurisdiction: str, contract_type: str, lang: str,
                 or root_resolved.is_relative_to(out_resolved)
             ):
                 raise click.UsageError("--output-dir must be outside the input directory")
-        report = check_directory(path, resolved_type, lang, jurisdiction=jurisdiction)
+        report = check_directory(
+            path, resolved_type, lang, jurisdiction=jurisdiction, only_rules=requested_rules
+        )
+        if requested_rules and report.summary()["checks"] == 0 and not report.errors:
+            raise click.UsageError(
+                "requested rule(s) matched no checks in this directory; "
+                "check --jurisdiction and --contract-type"
+            )
         if json_output:
             print(report.to_json(indent=2))
         else:
@@ -313,7 +332,14 @@ def check(path: Path, jurisdiction: str, contract_type: str, lang: str,
         output_console.print(f"[bold red]Error:[/bold red] {e}")
         sys.exit(1)
 
-    checks = run_checklist(text, resolved_type, lang, jurisdiction=jurisdiction)
+    checks = run_checklist(
+        text, resolved_type, lang, jurisdiction=jurisdiction, only_rules=requested_rules
+    )
+    if requested_rules and not checks:
+        raise click.UsageError(
+            "requested rule(s) matched no checks for this contract; "
+            "check --jurisdiction and --contract-type"
+        )
     report = ChecklistReport(
         file=path.name,
         contract_type=resolved_type,

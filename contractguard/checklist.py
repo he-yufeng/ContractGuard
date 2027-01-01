@@ -1275,11 +1275,30 @@ def _jurisdiction_unknown_check() -> StatuteCheck:
     )
 
 
+def known_rule_ids() -> tuple[str, ...]:
+    """Return every statute rule ID known to the deterministic checklist."""
+    ids: list[str] = []
+    for group in (
+        _EMPLOYMENT_RULES,
+        _LEASE_RULES,
+        _LOAN_RULES,
+        _FREELANCE_RULES,
+        _SAAS_RULES,
+        _CA_LEASE_RULES,
+    ):
+        for rule in group:
+            rule_id = rule("", "en").rule_id
+            if rule_id not in ids:
+                ids.append(rule_id)
+    return tuple(ids)
+
+
 def run_checklist(
     contract_text: str,
     contract_type: str = "unknown",
     lang: str = "zh",
     jurisdiction: str = "auto",
+    only_rules: frozenset[str] | None = None,
 ) -> list[StatuteCheck]:
     """Evaluate every applicable statute rule against the contract text.
 
@@ -1290,7 +1309,8 @@ def run_checklist(
     ``jurisdiction`` is "auto", "cn", or "us-ca". Auto anchors from the
     text; when nothing anchors it, only the topic-matched PRC rules run
     and the uncertainty is reported as its own unknown check instead of
-    silently picking a legal system.
+    silently picking a legal system. ``only_rules`` keeps just the named
+    rule IDs after the normal applicability selection.
     """
     effective_text = rule_text(contract_text)
     resolved = detect_jurisdiction(effective_text) if jurisdiction == "auto" else jurisdiction
@@ -1328,4 +1348,6 @@ def run_checklist(
         checks.extend(rule(effective_text, lang) for rule in _CA_LEASE_RULES)
     if jurisdiction == "auto" and resolved == "unknown":
         checks.append(_jurisdiction_unknown_check())
+    if only_rules is not None:
+        checks = [check for check in checks if check.rule_id in only_rules]
     return checks

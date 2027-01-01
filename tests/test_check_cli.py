@@ -120,3 +120,55 @@ def test_check_terminal_output_reports_counts_and_file(tmp_path):
     assert result.exit_code == 0, result.output
     assert "lease.txt" in result.output
     assert "STATUTE CHECKS" in result.output
+
+
+def test_check_rule_filter_runs_only_requested_rules(tmp_path):
+    contract = tmp_path / "lease.txt"
+    contract.write_text(CA_LEASE, encoding="utf-8")
+    runner = CliRunner()
+
+    result = runner.invoke(
+        check,
+        [
+            str(contract),
+            "--json",
+            "--rule", "us_ca_security_deposit_cap",
+            "--rule", "us_ca_deposit_refundability",
+        ],
+    )
+
+    assert result.exit_code == 0, result.output
+    payload = json.loads(result.stdout)
+    assert [item["rule_id"] for item in payload["statute_checks"]] == [
+        "us_ca_security_deposit_cap",
+        "us_ca_deposit_refundability",
+    ]
+    assert all(item["status"] == "violation" for item in payload["statute_checks"])
+
+
+def test_check_rule_filter_rejects_unknown_or_inapplicable_rules(tmp_path):
+    contract = tmp_path / "lease.txt"
+    contract.write_text(CA_LEASE, encoding="utf-8")
+    runner = CliRunner()
+
+    unknown = runner.invoke(check, [str(contract), "--rule", "no_such_rule"])
+    assert unknown.exit_code == 2
+    assert "unknown rule ID(s): no_such_rule" in unknown.output
+    assert "available:" in unknown.output
+
+    inapplicable = runner.invoke(
+        check,
+        [
+            str(contract),
+            "--jurisdiction", "cn",
+            "--contract-type", "lease",
+            "--rule", "us_ca_security_deposit_cap",
+        ],
+    )
+    assert inapplicable.exit_code == 2
+    assert "matched no checks" in inapplicable.output
+
+    from contractguard.checklist import known_rule_ids
+
+    assert "us_ca_security_deposit_cap" in known_rule_ids()
+    assert "cn_probation_duration_cap" in known_rule_ids()
