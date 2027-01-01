@@ -58,6 +58,7 @@ def check_directory(
     contract_type: str = "unknown",
     lang: str = "en",
     jurisdiction: str = "auto",
+    only_rules: frozenset[str] | None = None,
 ) -> DirectoryCheckReport:
     """Run the same deterministic checks over every supported file under ``path``.
 
@@ -76,7 +77,9 @@ def check_directory(
         relative = file_path.relative_to(root).as_posix()
         try:
             text = extract_text(file_path)
-            checks = run_checklist(text, contract_type, lang, jurisdiction=jurisdiction)
+            checks = run_checklist(
+                text, contract_type, lang, jurisdiction=jurisdiction, only_rules=only_rules
+            )
             item = ChecklistReport(
                 file=relative,
                 contract_type=contract_type,

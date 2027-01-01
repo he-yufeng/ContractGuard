@@ -386,3 +386,44 @@ def test_directory_check_output_escapes_errors_in_combined_reports(tmp_path, mon
     assert "## Errors" in text
     assert "evil&co.txt" in text
     assert "<script>boom</script>" in text
+
+
+def test_directory_check_rule_filter_applies_to_every_file(tmp_path):
+    contracts = tmp_path / "contracts"
+    _write(contracts / "safe.txt", CA_LEASE_SAFE)
+    _write(contracts / "nested" / "bad.txt", CA_LEASE_BAD)
+
+    result = CliRunner().invoke(
+        check,
+        [
+            str(contracts),
+            "--json",
+            "--contract-type", "lease",
+            "--jurisdiction", "us-ca",
+            "--rule", "us_ca_security_deposit_cap",
+        ],
+    )
+
+    assert result.exit_code == 0, result.output
+    payload = json.loads(result.stdout)
+    assert payload["summary"]["checks"] == 2
+    checks = {
+        item["file"]: [check["rule_id"] for check in item["statute_checks"]]
+        for item in payload["results"]
+    }
+    assert checks == {
+        "safe.txt": ["us_ca_security_deposit_cap"],
+        "nested/bad.txt": ["us_ca_security_deposit_cap"],
+    }
+
+    no_match = CliRunner().invoke(
+        check,
+        [
+            str(contracts),
+            "--contract-type", "lease",
+            "--jurisdiction", "cn",
+            "--rule", "us_ca_security_deposit_cap",
+        ],
+    )
+    assert no_match.exit_code == 2
+    assert "matched no checks" in no_match.output
