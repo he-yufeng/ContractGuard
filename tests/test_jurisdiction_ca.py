@@ -137,6 +137,48 @@ def test_deposit_return_within_21_days_is_ok():
 
 
 # ---------------------------------------------------------------------------
+# Ordinary wear and tear (Civil Code §1950.5(b)(2))
+# ---------------------------------------------------------------------------
+
+
+def test_wear_and_tear_deduction_is_violation():
+    text = "Landlord may deduct from the security deposit for ordinary wear and tear."
+    check = _checks(text)["us_ca_wear_and_tear_deduction"]
+    assert check.status == StatuteStatus.VIOLATION
+    assert "1950.5(b)(2)" in check.basis
+
+
+def test_no_deduction_for_wear_and_tear_is_ok():
+    text = "No deduction may be made from the security deposit for ordinary wear and tear."
+    check = _checks(text)["us_ca_wear_and_tear_deduction"]
+    assert check.status == StatuteStatus.OK
+
+
+def test_deposit_not_used_for_wear_and_tear_is_ok():
+    text = "The security deposit shall not be used for normal wear and tear."
+    check = _checks(text)["us_ca_wear_and_tear_deduction"]
+    assert check.status == StatuteStatus.OK
+
+
+def test_deposit_deduction_beyond_wear_and_tear_is_ok():
+    text = "Landlord may deduct from the security deposit for damage beyond normal wear and tear."
+    check = _checks(text)["us_ca_wear_and_tear_deduction"]
+    assert check.status == StatuteStatus.OK
+
+
+def test_deposit_refusal_for_wear_and_tear_is_violation():
+    text = "No portion of the security deposit shall be refunded for ordinary wear and tear."
+    check = _checks(text)["us_ca_wear_and_tear_deduction"]
+    assert check.status == StatuteStatus.VIOLATION
+
+
+def test_wear_and_tear_without_deposit_context_is_unknown():
+    text = "Tenant shall surrender the premises in good condition, ordinary wear and tear excepted."
+    check = _checks(text)["us_ca_wear_and_tear_deduction"]
+    assert check.status == StatuteStatus.UNKNOWN
+
+
+# ---------------------------------------------------------------------------
 # Auto detection end to end
 # ---------------------------------------------------------------------------
 

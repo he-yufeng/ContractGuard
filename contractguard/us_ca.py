@@ -249,9 +249,118 @@ def check_ca_deposit_return(text: str, lang: str) -> StatuteCheck:
     )
 
 
+_WEAR_TEAR_RE = re.compile(r"\bwear\s*(?:and|&|-)\s*tear\b", re.IGNORECASE)
+_WEAR_TEAR_CONTEXT_RE = re.compile(
+    r"\b(?:security\s+)?deposit\b|\bdeduct\w*\b|\bcharg(?:e|ed|es)\b|\bwithh(?:old|eld)\b|"
+    r"\brefund\w*\b|\breturn\w*\b|\bliable\b|\bresponsib\w*\b",
+    re.IGNORECASE,
+)
+_WEAR_TEAR_GOOD_RE = (
+    re.compile(
+        r"\bno\s+(?:deduction|deductions|charge|charges)\b[^.]{0,120}?"
+        r"\bwear\s*(?:and|&|-)\s*tear\b",
+        re.IGNORECASE,
+    ),
+    re.compile(
+        r"\b(?:security\s+)?deposit\b[^.]{0,100}?\b(?:shall|will|may|is|are)\s+not\s+"
+        r"(?:be\s+)?(?:deduct(?:ed)?|charg(?:e|ed)|used|applied|withh(?:old|eld)|"
+        r"refund(?:ed)?|return(?:ed)?)\b[^.]{0,100}?\bwear\s*(?:and|&|-)\s*tear\b",
+        re.IGNORECASE,
+    ),
+    re.compile(
+        r"\bno\s+(?:part|portion|amount)\b[^.]{0,120}?\b(?:be\s+)?"
+        r"(?:deduct(?:ed)?|charg(?:e|ed)|used|applied|withh(?:old|eld)|taken)\b"
+        r"[^.]{0,100}?\bwear\s*(?:and|&|-)\s*tear\b",
+        re.IGNORECASE,
+    ),
+    re.compile(
+        r"\b(?:tenant|lessee|resident)\b[^.]{0,60}?\b(?:is|are|shall|will)\s+not\s+"
+        r"(?:be\s+)?(?:liable|responsible)\b[^.]{0,80}?\bwear\s*(?:and|&|-)\s*tear\b",
+        re.IGNORECASE,
+    ),
+    re.compile(
+        r"\b(?:excluding|excluded|except|other\s+than)\b[^.]{0,60}?"
+        r"\bwear\s*(?:and|&|-)\s*tear\b",
+        re.IGNORECASE,
+    ),
+    re.compile(
+        r"\bbeyond\s+(?:ordinary|normal|reasonable)?\s*wear\s*(?:and|&|-)\s*tear\b",
+        re.IGNORECASE,
+    ),
+    re.compile(
+        r"\bwear\s*(?:and|&|-)\s*tear\b[^.]{0,30}?\b(?:excepted|excluded)\b",
+        re.IGNORECASE,
+    ),
+)
+_WEAR_TEAR_BAD_RE = (
+    re.compile(
+        r"\b(?:deduct\w*|charg(?:e|ed|es)|withh(?:old|eld)|used?|apply|applied|liable|"
+        r"responsible|responsibility|pay|paid|retain(?:ed)?|forfeit(?:ed)?)\b"
+        r"[^.]{0,120}?\bwear\s*(?:and|&|-)\s*tear\b",
+        re.IGNORECASE,
+    ),
+    re.compile(
+        r"\bwear\s*(?:and|&|-)\s*tear\b[^.]{0,120}?\b(?:deduct\w*|charged|withheld|"
+        r"used|applied|retained|forfeited)\b",
+        re.IGNORECASE,
+    ),
+    re.compile(
+        r"\b(?:no|not)\b[^.]{0,80}?\b(?:refund(?:ed)?|return(?:ed)?)\b"
+        r"[^.]{0,100}?\bwear\s*(?:and|&|-)\s*tear\b",
+        re.IGNORECASE,
+    ),
+)
+
+
+def check_ca_wear_and_tear_deduction(text: str, lang: str) -> StatuteCheck:
+    """The security deposit may not be used for ordinary wear and tear."""
+    rule_id = "us_ca_wear_and_tear_deduction"
+    title = "Wear-and-tear deposit deduction"
+    basis = "California Civil Code §1950.5(b)(2)"
+    sentences = _sentences(text)
+    relevant = [
+        s for s in sentences
+        if _WEAR_TEAR_RE.search(s) and _WEAR_TEAR_CONTEXT_RE.search(s)
+    ]
+    for sentence in relevant:
+        quote = _excerpt(text, sentence.strip()[:80])
+        if any(pattern.search(sentence) for pattern in _WEAR_TEAR_GOOD_RE):
+            return StatuteCheck(
+                rule_id=rule_id, title=title, basis=basis, status=StatuteStatus.OK,
+                detail="The clause excludes ordinary wear and tear from deposit deductions, "
+                "consistent with §1950.5(b)(2).",
+                quote=quote,
+            )
+        if any(pattern.search(sentence) for pattern in _WEAR_TEAR_BAD_RE):
+            return StatuteCheck(
+                rule_id=rule_id, title=title, basis=basis, status=StatuteStatus.VIOLATION,
+                detail="The clause allows the security deposit to cover ordinary wear and tear; "
+                "California prohibits deductions from the deposit for ordinary wear and tear.",
+                quote=quote,
+            )
+    if relevant:
+        return StatuteCheck(
+            rule_id=rule_id, title=title, basis=basis, status=StatuteStatus.UNKNOWN,
+            detail="A wear-and-tear clause mentions the deposit, but does not state whether "
+            "ordinary wear and tear is excluded from deductions.",
+            quote=_excerpt(text, relevant[0].strip()[:80]),
+        )
+    if re.search(r"\bdeposit\b", text, re.IGNORECASE):
+        return StatuteCheck(
+            rule_id=rule_id, title=title, basis=basis, status=StatuteStatus.UNKNOWN,
+            detail="A deposit is collected but no deduction clause mentions ordinary wear and "
+            "tear; §1950.5(b)(2) prohibits such deductions by default.",
+        )
+    return StatuteCheck(
+        rule_id=rule_id, title=title, basis=basis, status=StatuteStatus.UNKNOWN,
+        detail="No security deposit clause found.",
+    )
+
+
 RULES = [
     check_ca_security_deposit_cap,
     check_ca_deposit_refundability,
     check_ca_entry_notice,
     check_ca_deposit_return,
+    check_ca_wear_and_tear_deduction,
 ]

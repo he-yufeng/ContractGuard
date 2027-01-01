@@ -79,6 +79,14 @@ CA_ENTRY_BAD = (
     "Governing law: California. Monthly rent is $1,800. "
     "Landlord may enter the premises without prior notice."
 )
+CA_WNT_OK = (
+    "Governing law: California. Monthly rent is $2,000. "
+    "No deduction may be made from the security deposit for ordinary wear and tear."
+)
+CA_WNT_BAD = (
+    "Governing law: California. Monthly rent is $2,000. "
+    "Landlord may deduct from the security deposit for ordinary wear and tear."
+)
 CN_SCOPE_OK = (
     "本合同受中华人民共和国法律管辖。劳动合同期限三年。"
     "公司提供专业培训，服务期两年。服务期内提前离职的，应支付违约金 20000 元。"
@@ -151,6 +159,7 @@ FLIP_CASES = [
     ("us_ca_deposit_return_deadline", CA_DEADLINE_OK, CA_DEADLINE_OVER, "lease", "en", "us-ca"),
     ("us_ca_deposit_refundability", CA_REFUND_OK, CA_REFUND_BAD, "lease", "en", "us-ca"),
     ("us_ca_entry_notice", CA_ENTRY_OK, CA_ENTRY_BAD, "lease", "en", "us-ca"),
+    ("us_ca_wear_and_tear_deduction", CA_WNT_OK, CA_WNT_BAD, "lease", "en", "us-ca"),
     ("cn_probation_duration_cap", CN_PROBATION_OK, CN_PROBATION_OVER, "unknown", "zh", "cn"),
     ("cn_probation_duration_cap", CN_PROB_T1_OK, CN_PROB_T1_OVER, "unknown", "zh", "cn"),
     ("cn_probation_duration_cap", CN_PROB_T2_OK, CN_PROB_T2_OVER, "unknown", "zh", "cn"),
