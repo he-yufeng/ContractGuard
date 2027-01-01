@@ -19,6 +19,7 @@ RULE_REFERENCES: dict[str, str] = {
     "us_ca_deposit_refundability": LEGINFO + "1950.5",
     "us_ca_entry_notice": LEGINFO + "1954",
     "us_ca_deposit_return_deadline": LEGINFO + "1950.5",
+    "us_ca_wear_and_tear_deduction": LEGINFO + "1950.5",
     "cn_probation_duration_cap": GOV_GAZETTE_LCL,
     "cn_probation_wage_floor": GOV_GAZETTE_LCL,
     "cn_noncompete_term_and_compensation": GOV_GAZETTE_LCL,
@@ -94,6 +95,14 @@ STATUTE_AUDIT: dict[str, StatuteAudit] = {
             "statement of deductions."
         ),
         checked_points=("deadline = 21 days after move-out", "violation strictly above 21"),
+    ),
+    "us_ca_wear_and_tear_deduction": StatuteAudit(
+        rule_id="us_ca_wear_and_tear_deduction",
+        excerpt=(
+            "Civil Code §1950.5(b)(2): no deduction may be made from the security "
+            "deposit for ordinary wear and tear."
+        ),
+        checked_points=("ordinary wear and tear cannot be deducted from the deposit",),
     ),
     "cn_probation_duration_cap": StatuteAudit(
         rule_id="cn_probation_duration_cap",
