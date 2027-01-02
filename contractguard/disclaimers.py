@@ -13,9 +13,9 @@ DISCLAIMER = {
 }
 
 SCOPE_NOTE = {
-    "en": "Audited scope today: California residential leases and PRC employment/labor "
-    "contracts. Other jurisdictions are not verified yet.",
-    "zh": "当前核查范围：加州住宅租赁与中国劳动/劳务合同。其他法域暂未核验，结果仅供参考。",
+    "en": "Audited scope today: California residential leases and PRC employment, lease, loan, "
+    "freelance and SaaS contracts. Other jurisdictions are not verified yet.",
+    "zh": "当前核查范围：加州住宅租赁与中国劳动、租赁、借贷、承揽及 SaaS 合同。其他法域暂未核验，结果仅供参考。",
 }
 
 HOME_MD_EN = (
