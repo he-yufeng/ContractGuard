@@ -180,8 +180,21 @@ def batch(path: str, model: str | None, api_key: str | None, base_url: str | Non
 @click.option("--output", "-o", type=click.Path(),
               help="Save comparison to .md, .html, .pdf, or .json")
 @click.option("--json", "json_output", is_flag=True, help="Output raw JSON instead of formatted comparison")
+@click.option("--statute-only", is_flag=True,
+              help="Compare deterministic statute checks only, without an LLM or API key")
+@click.option("--jurisdiction", "-j", type=click.Choice(["auto", "cn", "us-ca"]), default="auto",
+              help="Jurisdiction for --statute-only checks (default: auto-detect)")
+@click.option("--contract-type", "-t",
+              type=click.Choice(["auto", "lease", "employment", "freelance", "saas_tos", "loan"]),
+              default="auto", help="Contract type hint for --statute-only checks")
+@click.option("--rule", "rules", multiple=True, metavar="RULE_ID",
+              help="Only compare the named statute rule (repeatable, --statute-only)")
+@click.option("--fail-on-regression", is_flag=True,
+              help="Exit with status 1 when --statute-only turns a non-violation into a violation")
 def compare(before: str, after: str, model: str | None, api_key: str | None,
-            base_url: str | None, lang: str, output: str | None, json_output: bool):
+            base_url: str | None, lang: str, output: str | None, json_output: bool,
+            statute_only: bool, jurisdiction: str, contract_type: str,
+            rules: tuple[str, ...], fail_on_regression: bool):
     """Compare two versions of a contract and show what changed.
 
     \b
@@ -189,7 +202,91 @@ def compare(before: str, after: str, model: str | None, api_key: str | None,
         contractguard compare lease-v1.pdf lease-v2.pdf
         contractguard compare lease-v1.pdf lease-v2.pdf -o diff.html
         contractguard compare lease-v1.pdf lease-v2.pdf --json
+        contractguard compare lease-v1.pdf lease-v2.pdf --statute-only --fail-on-regression
     """
+    if statute_only:
+        from click.core import ParameterSource
+
+        from contractguard.checklist import known_rule_ids, run_checklist
+        from contractguard.models import ChecklistReport
+        from contractguard.parser import extract_text
+        from contractguard.report import print_statute_comparison
+        from contractguard.statute_compare import compare_checklists
+
+        ctx = click.get_current_context()
+        for name in ("model", "api_key", "base_url"):
+            if ctx.get_parameter_source(name) == ParameterSource.COMMANDLINE:
+                raise click.UsageError(
+                    f"--{name.replace('_', '-')} cannot be used with --statute-only"
+                )
+        requested_rules = frozenset(rules) if rules else None
+        if requested_rules:
+            unknown = sorted(requested_rules - set(known_rule_ids()))
+            if unknown:
+                raise click.UsageError(
+                    f"unknown rule ID(s): {', '.join(unknown)}; "
+                    f"available: {', '.join(sorted(known_rule_ids()))}"
+                )
+        resolved_type = "unknown" if contract_type == "auto" else contract_type
+        output_console = Console(stderr=True) if json_output else console
+
+        def _checks(path: str, label: str):
+            try:
+                text = extract_text(path)
+            except Exception as e:  # noqa: BLE001 - mirror check's clean input error
+                output_console.print(f"[bold red]Error reading {label}:[/bold red] {e}")
+                sys.exit(1)
+            return run_checklist(
+                text,
+                resolved_type,
+                lang,
+                jurisdiction=jurisdiction,
+                only_rules=requested_rules,
+            )
+
+        before_checks = _checks(before, Path(before).name)
+        after_checks = _checks(after, Path(after).name)
+        if requested_rules and not before_checks and not after_checks:
+            raise click.UsageError(
+                "requested rule(s) matched no checks for either contract; "
+                "check --jurisdiction and --contract-type"
+            )
+        comparison = compare_checklists(
+            ChecklistReport(
+                file=Path(before).name,
+                contract_type=resolved_type,
+                jurisdiction=jurisdiction,
+                statute_checks=before_checks,
+            ),
+            ChecklistReport(
+                file=Path(after).name,
+                contract_type=resolved_type,
+                jurisdiction=jurisdiction,
+                statute_checks=after_checks,
+            ),
+        )
+        if json_output:
+            print(comparison.to_json(indent=2))
+        else:
+            print_statute_comparison(comparison, lang)
+        if output:
+            _write_statute_comparison(comparison, output, json_output=json_output, lang=lang)
+            output_console.print(f"\n[green]✔[/green] Comparison saved to {output}")
+        if fail_on_regression and comparison.has_regressions:
+            sys.exit(1)
+        return
+
+    if (
+        jurisdiction != "auto"
+        or contract_type != "auto"
+        or rules
+        or fail_on_regression
+    ):
+        raise click.UsageError(
+            "--jurisdiction, --contract-type, --rule, and --fail-on-regression "
+            "require --statute-only"
+        )
+
     from contractguard.analyzer import DEFAULT_MODEL, analyze_contract
     from contractguard.compare import compare_results
     from contractguard.parser import extract_text
@@ -511,6 +608,31 @@ def _write_comparison(comparison, output: str, json_output: bool = False, lang: 
     output_path.parent.mkdir(parents=True, exist_ok=True)
     if not is_json and lower.endswith(".pdf"):
         if write_comparison_pdf(comparison, lang, str(output_path)) is None:
+            raise click.ClickException(
+                "PDF export needs reportlab (bundled by default) or the pdf extra."
+            )
+        return
+    output_path.write_text(content, encoding="utf-8")
+
+
+def _write_statute_comparison(
+    comparison, output: str, json_output: bool = False, lang: str = "en"
+) -> None:
+    from contractguard.html import generate_statute_comparison_html, write_statute_comparison_pdf
+    from contractguard.report import generate_statute_comparison_markdown
+
+    lower = output.lower()
+    is_json = json_output or lower.endswith(".json")
+    if is_json:
+        content = comparison.to_json(indent=2) + "\n"
+    elif lower.endswith((".html", ".htm")):
+        content = generate_statute_comparison_html(comparison, lang)
+    else:
+        content = generate_statute_comparison_markdown(comparison, lang)
+    output_path = Path(output)
+    output_path.parent.mkdir(parents=True, exist_ok=True)
+    if not is_json and lower.endswith(".pdf"):
+        if write_statute_comparison_pdf(comparison, lang, str(output_path)) is None:
             raise click.ClickException(
                 "PDF export needs reportlab (bundled by default) or the pdf extra."
             )

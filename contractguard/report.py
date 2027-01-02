@@ -23,6 +23,7 @@ from contractguard.models import (
     StatuteCheck,
 )
 from contractguard.references import reference_for
+from contractguard.statute_compare import StatuteComparison
 
 console = Console()
 
@@ -499,6 +500,100 @@ def generate_comparison_markdown(comparison: ContractComparison, lang: str = "en
     return "\n".join(lines)
 
 
+def generate_statute_comparison_markdown(comparison: StatuteComparison, lang: str = "en") -> str:
+    """Generate a markdown report for a deterministic statute-check diff."""
+    zh = lang == "zh"
+    summary = comparison.summary()
+    labels = (
+        {
+            "summary": "汇总",
+            "rules": "规则数",
+            "regressions": "新增违规",
+            "resolved": "已解决",
+            "changed": "判定变化",
+            "added": "新增检查",
+            "dropped": "不再适用",
+            "unchanged": "未变化",
+        }
+        if zh
+        else {
+            "summary": "Summary",
+            "rules": "Rules",
+            "regressions": "Regressions",
+            "resolved": "Resolved",
+            "changed": "Changed",
+            "added": "Added",
+            "dropped": "Dropped",
+            "unchanged": "Unchanged",
+        }
+    )
+    lines = [
+        "# ContractGuard 法条对比报告" if zh else "# ContractGuard Statute Comparison",
+        "",
+        f"**{'之前：' if zh else 'Before:'}** {comparison.before_file}",
+        f"**{'之后：' if zh else 'After:'}** {comparison.after_file}",
+        f"**{'合同类型：' if zh else 'Contract type:'}** "
+        f"{comparison.contract_type.replace('_', ' ').title()}",
+        f"**{'法域：' if zh else 'Jurisdiction:'}** {comparison.jurisdiction}",
+        "",
+        f"## {labels['summary']}",
+        "",
+    ]
+    for key in ("rules", "regressions", "resolved", "changed", "added", "dropped", "unchanged"):
+        lines.append(f"- {labels[key]}: {summary[key]}")
+    lines.append("")
+
+    sections = [
+        ("regression", "Regressions" if not zh else "新增违规"),
+        ("resolved", "Resolved" if not zh else "已解决"),
+        ("changed", "Changed" if not zh else "判定变化"),
+        ("added", "Added checks" if not zh else "新增检查"),
+        ("dropped", "Dropped checks" if not zh else "不再适用"),
+    ]
+    for kind, heading in sections:
+        changes = [change for change in comparison.changes if change.kind == kind]
+        if not changes:
+            continue
+        lines.extend([f"## {heading}", ""])
+        for change in changes:
+            check = change.after or change.before
+            before_status = change.before.status.value if change.before else "none"
+            after_status = change.after.status.value if change.after else "none"
+            ref = reference_for(change.rule_id)
+            basis = f"[{check.basis}]({ref})" if ref else check.basis
+            lines.append(
+                f"- **{check.title}** (`{change.rule_id}`): {before_status} → {after_status}"
+            )
+            lines.append(f"  - {'依据' if zh else 'Basis'}: {basis}")
+            if change.before:
+                lines.append(
+                    f"  - {'之前' if zh else 'Before'}: {change.before.detail}"
+                )
+                if change.before.quote:
+                    lines.append(f"    > {change.before.quote}")
+            if change.after:
+                lines.append(
+                    f"  - {'之后' if zh else 'After'}: {change.after.detail}"
+                )
+                if change.after.quote:
+                    lines.append(f"    > {change.after.quote}")
+        lines.append("")
+
+    if not comparison.changes:
+        lines.extend(
+            [
+                "两个版本之间的法条核查结论没有变化。"
+                if zh
+                else "No statute-check status changed between the two versions.",
+                "",
+            ]
+        )
+
+    lang_key = "zh" if zh else "en"
+    lines.extend(["---", "", DISCLAIMER[lang_key], "", SCOPE_NOTE[lang_key]])
+    return "\n".join(lines)
+
+
 def print_batch_summary(items: list[BatchItem]) -> None:
     """Print a table summarizing a batch run: one row per contract, plus totals."""
     summary = summarize_batch(items)
@@ -573,3 +668,73 @@ def print_comparison(comparison: ContractComparison) -> None:
         comparison.resolved_warnings, comparison.added_warnings,
     ]):
         console.print("\n[dim]No change in flagged issues between the two versions.[/dim]")
+
+
+def print_statute_comparison(comparison: StatuteComparison, lang: str = "en") -> None:
+    """Print a deterministic statute-check diff to the terminal."""
+    zh = lang == "zh"
+    summary = comparison.summary()
+    if summary["regressions"]:
+        border = "red"
+    elif summary["resolved"]:
+        border = "green"
+    else:
+        border = "cyan"
+    console.print()
+    if zh:
+        panel_text = (
+            f"规则：{summary['rules']}   新增违规：{summary['regressions']}   "
+            f"已解决：{summary['resolved']}   判定变化：{summary['changed']}   "
+            f"新增检查：{summary['added']}   不再适用：{summary['dropped']}\n"
+            f"未变化：{summary['unchanged']}"
+        )
+        panel_title = "法条核查对比"
+    else:
+        panel_text = (
+            f"Rules: {summary['rules']}   regressions: {summary['regressions']}   "
+            f"resolved: {summary['resolved']}   changed: {summary['changed']}   "
+            f"added: {summary['added']}   dropped: {summary['dropped']}\n"
+            f"unchanged: {summary['unchanged']}"
+        )
+        panel_title = "Statute Check Comparison"
+    console.print(Panel(panel_text, title=panel_title, border_style=border))
+    console.print(
+        f"[dim]{escape(comparison.before_file)} → {escape(comparison.after_file)} · "
+        f"{escape(comparison.contract_type)} · {escape(comparison.jurisdiction)}[/dim]"
+    )
+
+    sections = [
+        ("regression", "Regressions" if not zh else "新增违规", "red", "x"),
+        ("resolved", "Resolved" if not zh else "已解决", "green", "v"),
+        ("changed", "Changed" if not zh else "判定变化", "yellow", "~"),
+        ("added", "Added checks" if not zh else "新增检查", "cyan", "+"),
+        ("dropped", "Dropped checks" if not zh else "不再适用", "dim", "-"),
+    ]
+    for kind, heading, color, icon in sections:
+        changes = [change for change in comparison.changes if change.kind == kind]
+        if not changes:
+            continue
+        console.print(f"\n[bold {color}]{icon} {heading} ({len(changes)})[/bold {color}]")
+        for change in changes:
+            check = change.after or change.before
+            before_status = change.before.status.value if change.before else "none"
+            after_status = change.after.status.value if change.after else "none"
+            console.print(
+                f"  [{color}]•[/{color}] [bold]{escape(check.title)}[/bold] "
+                f"({escape(change.rule_id)}): {before_status} → {after_status}"
+            )
+            for label, item in (("Before" if not zh else "之前", change.before),
+                                ("After" if not zh else "之后", change.after)):
+                if item is None:
+                    continue
+                console.print(f"     [dim]{label}:[/dim] {escape(item.detail)}")
+                if item.quote:
+                    console.print(f'     [italic]"{escape(item.quote)}"[/italic]')
+
+    if not comparison.changes:
+        console.print(
+            "\n[dim]两个版本之间的法条核查结论没有变化。[/dim]"
+            if zh
+            else "\n[dim]No statute-check status changed between the two versions.[/dim]"
+        )
+    console.print(f"\n[dim]{DISCLAIMER['zh' if zh else 'en']}[/dim]")
